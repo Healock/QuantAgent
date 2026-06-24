@@ -29,17 +29,17 @@ export function MarketOverlayControls({ visibility, counts, botOptions, selected
   };
 
   return (
-    <section className="qc-market-layer-controls" aria-label={t('marketOverlay.layers')}>
-      <div className="qc-layer-controls__head">
+    <section className="qa-market-layer-controls" aria-label={t('marketOverlay.layers')}>
+      <div className="qa-layer-controls__head">
         <strong>{t('marketOverlay.layerTitle')}</strong>
-        <Link className="qc-text-link" to="/profile/preferences">{t('marketOverlay.defaultDisplay')}</Link>
+        <Link className="qa-text-link" to="/profile/preferences">{t('marketOverlay.defaultDisplay')}</Link>
       </div>
-      <div className="qc-layer-controls__checks">
-        <label className="qc-inline-check">
+      <div className="qa-layer-controls__checks">
+        <label className="qa-inline-check">
           <span>{t('marketOverlay.filterBot')}</span>
           <select
             aria-label={t('marketOverlay.filterBot')}
-            className="neu-input qc-bot-filter-select"
+            className="neu-input qa-bot-filter-select"
             value={selectedBotId}
             onChange={event => onBotChange(event.target.value)}
           >
@@ -49,20 +49,20 @@ export function MarketOverlayControls({ visibility, counts, botOptions, selected
             ))}
           </select>
         </label>
-        <label className="qc-inline-check">
+        <label className="qa-inline-check">
           <input type="checkbox" checked={visibility.signals} onChange={event => setLayer('signals', event.target.checked)} />
           <span>{t('marketOverlay.signals')}</span>
-          <small className="qc-layer-count">{counts.signals}</small>
+          <small className="qa-layer-count">{counts.signals}</small>
         </label>
-        <label className="qc-inline-check">
+        <label className="qa-inline-check">
           <input type="checkbox" checked={visibility.trades} onChange={event => setLayer('trades', event.target.checked)} />
           <span>{t('marketOverlay.trades')}</span>
-          <small className="qc-layer-count">{counts.trades}</small>
+          <small className="qa-layer-count">{counts.trades}</small>
         </label>
-        <label className="qc-inline-check">
+        <label className="qa-inline-check">
           <input type="checkbox" checked={visibility.protectiveOrders} onChange={event => setLayer('protectiveOrders', event.target.checked)} />
           <span>{t('marketOverlay.protectiveOrders')}</span>
-          <small className="qc-layer-count">{counts.protectiveOrders}</small>
+          <small className="qa-layer-count">{counts.protectiveOrders}</small>
         </label>
       </div>
     </section>

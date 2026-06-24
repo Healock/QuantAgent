@@ -66,7 +66,7 @@ const AnalysisPage = () => {
   }, [summary]);
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<PieChart size={24} />}
         title={t('analysis.title')}
@@ -76,45 +76,45 @@ const AnalysisPage = () => {
 
       {error && <FeedbackBanner tone="danger">{t('common.loadFailed', { error })}</FeedbackBanner>}
 
-      <div className="qc-analysis-grid">
-        <div className="neu-card qc-metric-card">
-          <div className="qc-metric-icon qc-good"><TrendingUp size={22} /></div>
+      <div className="qa-analysis-grid">
+        <div className="neu-card qa-metric-card">
+          <div className="qa-metric-icon qa-good"><TrendingUp size={22} /></div>
           <span>{t('analysis.totalEquity')}</span>
           <strong>{formatMoney(summary?.portfolio.total_current_cash)}</strong>
           <small>{t('analysis.initialCash', { amount: formatMoney(summary?.portfolio.total_initial_cash) })}</small>
         </div>
-        <div className="neu-card qc-metric-card">
-          <div className="qc-metric-icon qc-neutral"><Target size={22} /></div>
+        <div className="neu-card qa-metric-card">
+          <div className="qa-metric-icon qa-neutral"><Target size={22} /></div>
           <span>{t('analysis.totalPnl')}</span>
-          <strong className={(summary?.portfolio.total_pnl || 0) >= 0 ? 'qc-profit' : 'qc-loss'}>
+          <strong className={(summary?.portfolio.total_pnl || 0) >= 0 ? 'qa-profit' : 'qa-loss'}>
             {formatMoney(summary?.portfolio.total_pnl)}
           </strong>
           <small>{formatPercent(summary?.portfolio.total_pnl_percent)}</small>
         </div>
-        <div className="neu-card qc-metric-card">
-          <div className="qc-metric-icon qc-info"><Activity size={22} /></div>
+        <div className="neu-card qa-metric-card">
+          <div className="qa-metric-icon qa-info"><Activity size={22} /></div>
           <span>{t('analysis.winRateTrades')}</span>
           <strong>{summary?.portfolio.win_rate === null ? '--' : formatPercent(summary?.portfolio.win_rate)}</strong>
           <small>{t('analysis.tradeCount', { count: summary?.portfolio.total_trades || 0 })}</small>
         </div>
-        <div className="neu-card qc-metric-card">
-          <div className="qc-metric-icon qc-risk"><ShieldAlert size={22} /></div>
+        <div className="neu-card qa-metric-card">
+          <div className="qa-metric-icon qa-risk"><ShieldAlert size={22} /></div>
           <span>{t('analysis.maxDrawdown')}</span>
           <strong>{formatPercent(summary?.portfolio.max_drawdown)}</strong>
           <small>{t('analysis.drawdownHint')}</small>
         </div>
       </div>
 
-      <div className="qc-two-column">
-        <section className="neu-card qc-panel">
+      <div className="qa-two-column">
+        <section className="neu-card qa-panel">
           <h3><BarChart3 size={18} /> {t('analysis.botRanking')}</h3>
           {loading ? (
-            <div className="qc-empty">{t('analysis.loadingStats')}</div>
+            <div className="qa-empty">{t('analysis.loadingStats')}</div>
           ) : topBots.length === 0 ? (
-            <div className="qc-empty">{t('analysis.noBotData')}</div>
+            <div className="qa-empty">{t('analysis.noBotData')}</div>
           ) : (
-            <div className="qc-table-wrap">
-              <table className="qc-trade-table">
+            <div className="qa-table-wrap">
+              <table className="qa-trade-table">
                 <thead>
                   <tr>
                     <th>Bot</th>
@@ -129,14 +129,14 @@ const AnalysisPage = () => {
                   {topBots.map(bot => (
                     <tr key={bot.id}>
                       <td>
-                        <span className="qc-color-dot" style={{ background: bot.color }} />
+                        <span className="qa-color-dot" style={{ background: bot.color }} />
                         {bot.name}
                       </td>
                       <td>{bot.mode} / {bot.status}</td>
                       <td>{bot.active_strategy?.name || t('analysis.inactive')}</td>
                       <td>{bot.trade_count}</td>
                       <td>{bot.win_rate === null ? '--' : formatPercent(bot.win_rate)}</td>
-                      <td className={bot.pnl >= 0 ? 'qc-profit' : 'qc-loss'}>{formatMoney(bot.pnl)}</td>
+                      <td className={bot.pnl >= 0 ? 'qa-profit' : 'qa-loss'}>{formatMoney(bot.pnl)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -145,9 +145,9 @@ const AnalysisPage = () => {
           )}
         </section>
 
-        <section className="neu-card qc-panel">
+        <section className="neu-card qa-panel">
           <h3><LineChartLabel /> {t('analysis.marketStatus')}</h3>
-          <div className="qc-status-list">
+          <div className="qa-status-list">
             <div><span>{t('analysis.dataSource')}</span><strong>{summary?.market_status.exchange || t('common.unknown')}</strong></div>
             <div><span>{t('analysis.latestSymbol')}</span><strong>{summary?.market_status.latest_symbol || '--'}</strong></div>
             <div><span>{t('analysis.timeframe')}</span><strong>{summary?.market_status.latest_timeframe || '--'}</strong></div>

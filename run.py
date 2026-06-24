@@ -5,38 +5,38 @@ import os
 import uvicorn
 from tortoise.contrib.fastapi import register_tortoise
 
-from quantclaw.api.core import create_app
-from quantclaw.core.logger import configure_engine_logging
-from quantclaw.core.result_bridge import result_bridge
-from quantclaw.core.tortoise_config import TORTOISE_ORM
-from quantclaw.api.routers.models import ensure_builtin_model_data
-from quantclaw.services.data_sources import ensure_builtin_data_sources
-from quantclaw.services.news_context import ensure_builtin_news_profiles
-from quantclaw.services.market_data import market_data_service
-from quantclaw.api.routers.market import ensure_bot_display_colors
-from quantclaw.services.plugin.manager import plugin_manager
-from quantclaw.models.exchange import ExchangeAdapter
-from quantclaw.services.secret_box import encrypt_secret
+from quantagent.api.core import create_app
+from quantagent.core.logger import configure_engine_logging
+from quantagent.core.result_bridge import result_bridge
+from quantagent.core.tortoise_config import TORTOISE_ORM
+from quantagent.api.routers.models import ensure_builtin_model_data
+from quantagent.services.data_sources import ensure_builtin_data_sources
+from quantagent.services.news_context import ensure_builtin_news_profiles
+from quantagent.services.market_data import market_data_service
+from quantagent.api.routers.market import ensure_bot_display_colors
+from quantagent.services.plugin.manager import plugin_manager
+from quantagent.models.exchange import ExchangeAdapter
+from quantagent.services.secret_box import encrypt_secret
 from tortoise import connections
 
 app = create_app()
 configure_engine_logging()
-logger = logging.getLogger("quantclaw.engine")
+logger = logging.getLogger("quantagent.engine")
 
 
 def _is_production_runtime() -> bool:
-    return os.getenv("QUANTCLAW_ENV", "").strip().lower() in {"prod", "production", "staging"}
+    return os.getenv("QUANTAGENT_ENV", "").strip().lower() in {"prod", "production", "staging"}
 
 
 def runtime_schema_compat_enabled() -> bool:
-    raw = os.getenv("QUANTCLAW_RUNTIME_SCHEMA_COMPAT")
+    raw = os.getenv("QUANTAGENT_RUNTIME_SCHEMA_COMPAT")
     if raw is not None:
         return raw.strip().lower() in {"1", "true", "yes", "on"}
     return not _is_production_runtime()
 
 
 def schema_autogenerate_enabled() -> bool:
-    raw = os.getenv("QUANTCLAW_GENERATE_SCHEMAS")
+    raw = os.getenv("QUANTAGENT_GENERATE_SCHEMAS")
     if raw is not None:
         return raw.strip().lower() in {"1", "true", "yes", "on"}
     return runtime_schema_compat_enabled()
@@ -371,5 +371,5 @@ app.router.on_shutdown.append(stop_market_data_service)
 
 
 if __name__ == "__main__":
-    reload_enabled = os.getenv("QUANTCLAW_RELOAD", "false").lower() == "true"
+    reload_enabled = os.getenv("QUANTAGENT_RELOAD", "false").lower() == "true"
     uvicorn.run("run:app", host="0.0.0.0", port=7800, reload=reload_enabled)

@@ -18,9 +18,9 @@ import {
   normalizePalette,
   paletteForPreset,
 } from './presets';
-import type { QuantClawThemeContext, ThemeMode, ThemePalette, ThemePreset } from './types';
+import type { QuantAgentThemeContext, ThemeMode, ThemePalette, ThemePreset } from './types';
 
-const ThemeContext = createContext<QuantClawThemeContext | null>(null);
+const ThemeContext = createContext<QuantAgentThemeContext | null>(null);
 
 function initialMode(): ThemeMode {
   const stored = window.localStorage.getItem(THEME_MODE_KEY);
@@ -30,7 +30,7 @@ function initialMode(): ThemeMode {
 
 function initialPreset(): ThemePreset {
   const stored = window.localStorage.getItem(THEME_PRESET_KEY);
-  return isThemePreset(stored) ? stored : 'quantclaw';
+  return isThemePreset(stored) ? stored : 'quantagent';
 }
 
 function initialPalette(): ThemePalette {
@@ -60,7 +60,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     applyThemeVariables(theme, preset, effectivePalette);
   }, [effectivePalette, preset, theme]);
 
-  const value = useMemo<QuantClawThemeContext>(() => ({
+  const value = useMemo<QuantAgentThemeContext>(() => ({
     theme,
     preset,
     palette: customPalette,
@@ -93,7 +93,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       window.localStorage.removeItem(THEME_PRESET_KEY);
       window.localStorage.removeItem(THEME_PALETTE_KEY);
       setThemeState(initialMode());
-      setPresetState('quantclaw');
+      setPresetState('quantagent');
       setCustomPalette(DEFAULT_CUSTOM_PALETTE);
     },
   }), [customPalette, preset, theme]);
@@ -122,7 +122,7 @@ export function ThemeToggle() {
   return (
     <IconButton
       type="button"
-      className="qc-theme-toggle"
+      className="qa-theme-toggle"
       aria-label={isDark ? t('theme.toLight') : t('theme.toDark')}
       title={isDark ? t('theme.toLight') : t('theme.toDark')}
       onClick={toggleTheme}

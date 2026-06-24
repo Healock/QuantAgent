@@ -309,7 +309,7 @@ const ModelConfigPage = () => {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<KeyRound size={24} />}
         title={t('models.title')}
@@ -317,7 +317,7 @@ const ModelConfigPage = () => {
         actions={<button className="neu-btn" onClick={() => load({ forceRefresh: true })}><RefreshCw size={16} /> {t('common.refresh')}</button>}
       />
 
-      <div className="neu-card qc-tabs">
+      <div className="neu-card qa-tabs">
         <button className={`neu-btn ${tab === 'providers' ? 'active' : ''}`} onClick={() => setTab('providers')}>{t('models.providers')}</button>
         <button className={`neu-btn ${tab === 'keys' ? 'active' : ''}`} onClick={() => setTab('keys')}>{t('models.keys')}</button>
         <button className={`neu-btn ${tab === 'scenes' ? 'active' : ''}`} onClick={() => setTab('scenes')}>{t('models.scenes')}</button>
@@ -327,31 +327,31 @@ const ModelConfigPage = () => {
       {message && <FeedbackBanner>{message}</FeedbackBanner>}
 
       {tab === 'providers' && (
-        <section className="neu-card qc-model-section">
-          <div className="qc-section-head">
+        <section className="neu-card qa-model-section">
+          <div className="qa-section-head">
             <h3>{t('models.providers')}</h3>
-            <span className="qc-muted">{t('models.providerHelp')}</span>
+            <span className="qa-muted">{t('models.providerHelp')}</span>
           </div>
-          <div className="qc-config-row qc-config-row--provider">
+          <div className="qa-config-row qa-config-row--provider">
             <select className="neu-input" value={providerPresetId} onChange={event => applyProviderPreset(event.target.value)}>
               {providerPresets.map(preset => <option key={preset.id} value={preset.id}>{t(preset.labelKey)}</option>)}
             </select>
             <input className="neu-input" placeholder={t('models.providerName')} value={providerForm.name} onChange={event => setProviderForm({ ...providerForm, name: event.target.value })} />
             <input className="neu-input" placeholder={t('models.baseUrl')} value={providerForm.base_url} onChange={event => setProviderForm({ ...providerForm, base_url: event.target.value })} />
-            <button className="neu-btn qc-btn-primary" onClick={saveProvider}><Save size={16} /> {t('models.saveProvider')}</button>
+            <button className="neu-btn qa-btn-primary" onClick={saveProvider}><Save size={16} /> {t('models.saveProvider')}</button>
           </div>
-          <input className="neu-input qc-field" placeholder={t('models.description')} value={providerForm.description} onChange={event => setProviderForm({ ...providerForm, description: event.target.value })} />
+          <input className="neu-input qa-field" placeholder={t('models.description')} value={providerForm.description} onChange={event => setProviderForm({ ...providerForm, description: event.target.value })} />
 
-          <div className="qc-model-grid">
+          <div className="qa-model-grid">
             {providers.map(provider => (
-              <div key={provider.id} className="neu-card-inset qc-model-card">
+              <div key={provider.id} className="neu-card-inset qa-model-card">
                 <div>
                   <strong>{providerLabel(provider)}</strong>
-                  <div className="qc-muted">{provider.name} · {provider.base_url}</div>
+                  <div className="qa-muted">{provider.name} · {provider.base_url}</div>
                 </div>
-                <div className="qc-muted">key: {provider.api_key_masked || (provider.has_api_key ? t('models.configured') : t('models.missing'))}</div>
-                <div className="qc-muted">{provider.last_models?.slice(0, 5).join(', ') || t('models.noModels')}</div>
-                <button className="neu-btn qc-text-btn" disabled={!provider.has_api_key} onClick={() => testProvider(provider)}>
+                <div className="qa-muted">key: {provider.api_key_masked || (provider.has_api_key ? t('models.configured') : t('models.missing'))}</div>
+                <div className="qa-muted">{provider.last_models?.slice(0, 5).join(', ') || t('models.noModels')}</div>
+                <button className="neu-btn qa-text-btn" disabled={!provider.has_api_key} onClick={() => testProvider(provider)}>
                   <TestTube2 size={16} /> {t('models.fetchModels')}
                 </button>
               </div>
@@ -361,30 +361,30 @@ const ModelConfigPage = () => {
       )}
 
       {tab === 'keys' && (
-        <section className="neu-card qc-model-section">
-          <div className="qc-section-head">
+        <section className="neu-card qa-model-section">
+          <div className="qa-section-head">
             <h3>{t('models.keys')}</h3>
-            <span className="qc-muted">{t('models.keysHelp')}</span>
+            <span className="qa-muted">{t('models.keysHelp')}</span>
           </div>
 
-          <div className="neu-card-inset qc-key-create">
+          <div className="neu-card-inset qa-key-create">
             <select className="neu-input" value={keyPresetId} onChange={event => applyKeyPreset(event.target.value)}>
               {providerPresets.map(preset => <option key={preset.id} value={preset.id}>{t(preset.labelKey)}</option>)}
             </select>
             <input className="neu-input" placeholder={t('models.providerName')} value={keyProviderForm.name} onChange={event => setKeyProviderForm({ ...keyProviderForm, name: event.target.value })} />
             <input className="neu-input" placeholder={t('models.baseUrl')} value={keyProviderForm.base_url} onChange={event => setKeyProviderForm({ ...keyProviderForm, base_url: event.target.value })} />
             <input className="neu-input" type="password" placeholder={t('models.apiKey')} value={keyProviderForm.api_key} onChange={event => setKeyProviderForm({ ...keyProviderForm, api_key: event.target.value })} />
-            <button className="neu-btn qc-btn-primary" onClick={saveNewKeyProvider}><Save size={16} /> {t('models.addProviderKey')}</button>
+            <button className="neu-btn qa-btn-primary" onClick={saveNewKeyProvider}><Save size={16} /> {t('models.addProviderKey')}</button>
           </div>
 
-          <div className="qc-model-grid">
+          <div className="qa-model-grid">
             {providers.map(provider => (
-              <div key={provider.id} className="neu-card-inset qc-model-card">
+              <div key={provider.id} className="neu-card-inset qa-model-card">
                 <div>
                   <strong>{providerLabel(provider)}</strong>
-                  <div className="qc-muted">{provider.base_url}</div>
+                  <div className="qa-muted">{provider.base_url}</div>
                 </div>
-                <div className="qc-muted">{t('models.currentKey')}: {provider.api_key_masked || t('models.missing')}</div>
+                <div className="qa-muted">{t('models.currentKey')}: {provider.api_key_masked || t('models.missing')}</div>
                 <input
                   className="neu-input"
                   type="password"
@@ -392,9 +392,9 @@ const ModelConfigPage = () => {
                   value={keyDrafts[provider.id] || ''}
                   onChange={event => setKeyDrafts(current => ({ ...current, [provider.id]: event.target.value }))}
                 />
-                <div className="qc-action-group">
-                  <button className="neu-btn qc-text-btn" onClick={() => saveProviderKey(provider)}><Save size={16} /> {t('models.saveKey')}</button>
-                  <button className="neu-btn qc-text-btn" disabled={!provider.has_api_key} onClick={() => testProvider(provider)}>
+                <div className="qa-action-group">
+                  <button className="neu-btn qa-text-btn" onClick={() => saveProviderKey(provider)}><Save size={16} /> {t('models.saveKey')}</button>
+                  <button className="neu-btn qa-text-btn" disabled={!provider.has_api_key} onClick={() => testProvider(provider)}>
                     <TestTube2 size={16} /> {t('models.testAndFetch')}
                   </button>
                 </div>
@@ -405,16 +405,16 @@ const ModelConfigPage = () => {
       )}
 
       {tab === 'scenes' && (
-        <section className="neu-card qc-model-section">
-          <div className="qc-section-head">
+        <section className="neu-card qa-model-section">
+          <div className="qa-section-head">
             <h3>{t('models.scenes')}</h3>
-            <span className="qc-muted">{t('models.scenesHelp')}</span>
+            <span className="qa-muted">{t('models.scenesHelp')}</span>
           </div>
-          <div className="qc-model-grid">
+          <div className="qa-model-grid">
             {scenes.map(scene => (
-              <div key={scene.id} className="neu-card-inset qc-model-card">
+              <div key={scene.id} className="neu-card-inset qa-model-card">
                 <strong>{scene.name}</strong>
-                <div className="qc-muted">{scene.description}</div>
+                <div className="qa-muted">{scene.description}</div>
                 <span className="neu-tag">{scene.is_builtin ? t('models.builtin') : t('models.custom')}</span>
               </div>
             ))}
@@ -423,20 +423,20 @@ const ModelConfigPage = () => {
       )}
 
       {tab === 'groups' && (
-        <section className="neu-card qc-model-section">
-          <div className="qc-section-head">
+        <section className="neu-card qa-model-section">
+          <div className="qa-section-head">
             <h3>{t('models.groups')}</h3>
-            <span className="qc-muted">{t('models.groupsHelp')}</span>
+            <span className="qa-muted">{t('models.groupsHelp')}</span>
           </div>
-          <div className="qc-config-row">
+          <div className="qa-config-row">
             <input className="neu-input" value={groupForm.name} onChange={event => setGroupForm({ ...groupForm, name: event.target.value })} />
             <input className="neu-input" value={groupForm.description} onChange={event => setGroupForm({ ...groupForm, description: event.target.value })} />
-            <label className="qc-inline-check">
+            <label className="qa-inline-check">
               <input type="checkbox" checked={groupForm.is_default} onChange={event => setGroupForm({ ...groupForm, is_default: event.target.checked })} />
               {t('models.setDefault')}
             </label>
           </div>
-          <div className="qc-model-bindings">
+          <div className="qa-model-bindings">
             {scenes.map(scene => {
               const binding = bindings[scene.id] || { scene_id: scene.id, provider_id: providers[0]?.id || '', model_name: '' };
               const providerModels = modelOptions.get(binding.provider_id) || [];
@@ -446,10 +446,10 @@ const ModelConfigPage = () => {
               const sceneFallbacks = fallbacks[scene.id] || [];
               const fallbackSlots = [1, 2];
               return (
-                <div key={scene.id} className="neu-card-inset qc-model-binding-row">
+                <div key={scene.id} className="neu-card-inset qa-model-binding-row">
                   <div>
                     <strong>{scene.name}</strong>
-                    <div className="qc-muted">{scene.description}</div>
+                    <div className="qa-muted">{scene.description}</div>
                   </div>
                   <select className="neu-input" value={binding.provider_id} onChange={event => updateBinding(scene, { provider_id: event.target.value })}>
                     {providers.map(provider => <option key={provider.id} value={provider.id}>{providerLabel(provider)}</option>)}
@@ -463,7 +463,7 @@ const ModelConfigPage = () => {
                     <option value="">{options.length ? t('common.selectModel') : t('common.fetchModelsFirst')}</option>
                     {options.map(model => <option key={model} value={model}>{model}</option>)}
                   </select>
-                  <div className="qc-model-fallbacks">
+                  <div className="qa-model-fallbacks">
                     {fallbackSlots.map(priority => {
                       const fallback = sceneFallbacks.find(item => item.priority === priority) || {
                         scene_id: scene.id,
@@ -478,8 +478,8 @@ const ModelConfigPage = () => {
                         : fallbackModels;
                       const datalistId = `fallback-models-${scene.id}-${priority}`;
                       return (
-                        <div key={`${scene.id}:${priority}`} className="qc-model-fallback-row">
-                          <span className="qc-muted">Fallback {priority}</span>
+                        <div key={`${scene.id}:${priority}`} className="qa-model-fallback-row">
+                          <span className="qa-muted">Fallback {priority}</span>
                           <select className="neu-input" value={fallback.provider_id} onChange={event => updateFallback(scene, priority, { provider_id: event.target.value })}>
                             {providers.map(provider => <option key={provider.id} value={provider.id}>{providerLabel(provider)}</option>)}
                           </select>
@@ -494,14 +494,14 @@ const ModelConfigPage = () => {
                             {fallbackOptions.map(model => <option key={model} value={model} />)}
                           </datalist>
                           <button
-                            className="neu-btn qc-text-btn"
+                            className="neu-btn qa-text-btn"
                             type="button"
                             disabled={!binding.model_name}
                             onClick={() => updateFallback(scene, priority, { model_name: binding.model_name })}
                           >
                             {t('models.sameAsPrimary')}
                           </button>
-                          <button className="neu-btn qc-text-btn" type="button" onClick={() => clearFallback(scene, priority)}>{t('models.clear')}</button>
+                          <button className="neu-btn qa-text-btn" type="button" onClick={() => clearFallback(scene, priority)}>{t('models.clear')}</button>
                         </div>
                       );
                     })}
@@ -510,15 +510,15 @@ const ModelConfigPage = () => {
               );
             })}
           </div>
-          <button className="neu-btn qc-btn-primary" onClick={saveGroup}><Save size={16} /> {t('models.saveGroup')}</button>
-          <div className="qc-model-grid">
+          <button className="neu-btn qa-btn-primary" onClick={saveGroup}><Save size={16} /> {t('models.saveGroup')}</button>
+          <div className="qa-model-grid">
             {groups.map(group => (
-              <div key={group.id} className="neu-card-inset qc-model-card">
+              <div key={group.id} className="neu-card-inset qa-model-card">
                 <strong>{group.name} {group.is_default ? `· ${t('common.default')}` : ''}</strong>
-                <div className="qc-muted">{group.description}</div>
-                <div className="qc-muted">{t('models.fallback')}: {(group.fallbacks || []).map(item => `${item.scene_name} #${item.priority}: ${item.provider_name}/${item.model_name}`).join(` ${t('models.route')} `) || t('common.none')}</div>
-                <button className="neu-btn qc-text-btn" type="button" onClick={() => editGroup(group)}>{t('models.loadEdit')}</button>
-                <div className="qc-muted">{group.bindings.map(item => `${item.scene_name}: ${item.provider_name}/${item.model_name}`).join(' · ') || t('models.noBindings')}</div>
+                <div className="qa-muted">{group.description}</div>
+                <div className="qa-muted">{t('models.fallback')}: {(group.fallbacks || []).map(item => `${item.scene_name} #${item.priority}: ${item.provider_name}/${item.model_name}`).join(` ${t('models.route')} `) || t('common.none')}</div>
+                <button className="neu-btn qa-text-btn" type="button" onClick={() => editGroup(group)}>{t('models.loadEdit')}</button>
+                <div className="qa-muted">{group.bindings.map(item => `${item.scene_name}: ${item.provider_name}/${item.model_name}`).join(' · ') || t('models.noBindings')}</div>
               </div>
             ))}
           </div>

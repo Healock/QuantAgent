@@ -67,7 +67,7 @@ describe('TradingChart', () => {
   it('rebuilds with the next theme color when the shell theme changes', async () => {
     const user = userEvent.setup();
     window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as any;
-    window.localStorage.setItem('quantclaw.theme', 'light');
+    window.localStorage.setItem('quantagent.theme', 'light');
     document.documentElement.style.setProperty('--chart-bg-light', '#light-chart');
     document.documentElement.style.setProperty('--chart-bg-dark', '#dark-chart');
     document.documentElement.style.setProperty('--text-sub-light', '#light-text');

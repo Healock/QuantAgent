@@ -14,17 +14,17 @@ type EngineLog = {
 };
 
 const levelClass = (level: string) => {
-  if (['ERROR', 'EXCEPTION', 'CRITICAL'].includes(level)) return 'qc-log-level qc-log-level--error';
-  if (level === 'SUCCESS') return 'qc-log-level qc-log-level--success';
-  if (['WARN', 'WARNING'].includes(level)) return 'qc-log-level qc-log-level--warning';
-  return 'qc-log-level';
+  if (['ERROR', 'EXCEPTION', 'CRITICAL'].includes(level)) return 'qa-log-level qa-log-level--error';
+  if (level === 'SUCCESS') return 'qa-log-level qa-log-level--success';
+  if (['WARN', 'WARNING'].includes(level)) return 'qa-log-level qa-log-level--warning';
+  return 'qa-log-level';
 };
 
 const rowClass = (level: string) => {
-  if (['ERROR', 'EXCEPTION', 'CRITICAL'].includes(level)) return 'qc-log-row qc-log-row--error';
-  if (level === 'SUCCESS') return 'qc-log-row qc-log-row--success';
-  if (['WARN', 'WARNING'].includes(level)) return 'qc-log-row qc-log-row--warning';
-  return 'qc-log-row';
+  if (['ERROR', 'EXCEPTION', 'CRITICAL'].includes(level)) return 'qa-log-row qa-log-row--error';
+  if (level === 'SUCCESS') return 'qa-log-row qa-log-row--success';
+  if (['WARN', 'WARNING'].includes(level)) return 'qa-log-row qa-log-row--warning';
+  return 'qa-log-row';
 };
 
 const logTime = (value: string) => {
@@ -99,26 +99,26 @@ const LogsPage = () => {
   const levelOptions = Array.from(new Set(logs.map(log => log.level))).sort();
 
   return (
-    <div className="qc-page qc-logs-page">
+    <div className="qa-page qa-logs-page">
       <PageHeader
         icon={<ScrollText />}
         title={t('logs.title')}
         subtitle={t('logs.subtitle', { status: connected ? t('logs.connected') : t('logs.disconnected') })}
         actions={<>
-          <button className="neu-btn qc-text-btn" onClick={() => fetchLogs({ forceRefresh: true })}>
+          <button className="neu-btn qa-text-btn" onClick={() => fetchLogs({ forceRefresh: true })}>
             <RefreshCw size={16} /> {t('common.refresh')}
           </button>
-          <button className="neu-btn qc-text-btn qc-danger" onClick={() => setLogs([])}>
+          <button className="neu-btn qa-text-btn qa-danger" onClick={() => setLogs([])}>
             <Trash2 size={16} /> {t('logs.clearView')}
           </button>
         </>}
       />
 
-      <section className="neu-card qc-logs-shell">
-        <div className="qc-logs-summary">
+      <section className="neu-card qa-logs-shell">
+        <div className="qa-logs-summary">
           <div><span>{t('logs.total')}</span><strong>{counts.total}</strong></div>
-          <div><span>{t('logs.errors')}</span><strong className="qc-danger">{counts.errors}</strong></div>
-          <div><span>{t('logs.warnings')}</span><strong className="qc-warning">{counts.warnings}</strong></div>
+          <div><span>{t('logs.errors')}</span><strong className="qa-danger">{counts.errors}</strong></div>
+          <div><span>{t('logs.warnings')}</span><strong className="qa-warning">{counts.warnings}</strong></div>
           <div><span>{t('logs.modules')}</span><strong>{counts.modules.size}</strong></div>
           <label>
             <span>{t('logs.filterLevel')}</span>
@@ -129,8 +129,8 @@ const LogsPage = () => {
           </label>
         </div>
 
-        <div className="qc-log-console" ref={scrollRef} aria-label={t('logs.title')}>
-          <div className="qc-log-console__head">
+        <div className="qa-log-console" ref={scrollRef} aria-label={t('logs.title')}>
+          <div className="qa-log-console__head">
             <span>{t('common.time')}</span>
             <span>{t('logs.level')}</span>
             <span>{t('logs.module')}</span>
@@ -140,20 +140,20 @@ const LogsPage = () => {
             const time = logTime(log.time);
             return (
               <article className={rowClass(log.level)} key={`${log.time}-${index}`}>
-                <time className="qc-log-time">
+                <time className="qa-log-time">
                   <span>{time.date}</span>
                   <strong>{time.time}</strong>
                 </time>
                 <span className={levelClass(log.level)}>{log.level}</span>
-                <span className="qc-log-module">{log.module || '-'}</span>
-                <div className="qc-log-message">
+                <span className="qa-log-module">{log.module || '-'}</span>
+                <div className="qa-log-message">
                   <div>{log.msg}</div>
-                  {log.traceback && <pre className="qc-traceback">{log.traceback}</pre>}
+                  {log.traceback && <pre className="qa-traceback">{log.traceback}</pre>}
                 </div>
               </article>
             );
           })}
-          {filteredLogs.length === 0 && <div className="qc-empty">{t('logs.empty')}</div>}
+          {filteredLogs.length === 0 && <div className="qa-empty">{t('logs.empty')}</div>}
         </div>
       </section>
     </div>

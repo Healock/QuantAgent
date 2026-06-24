@@ -9,7 +9,7 @@ function Probe() {
   return (
     <div>
       <p>{locale}</p>
-      <p>{t('test.greeting', { name: 'QuantClaw' })}</p>
+      <p>{t('test.greeting', { name: 'QuantAgent' })}</p>
       <p>{t('test.zhFallback')}</p>
       <p>{t('test.missingEverywhere')}</p>
       <button type="button" onClick={() => setLocale('ja-JP')}>ja</button>
@@ -21,16 +21,16 @@ describe('i18n', () => {
   it('parses properties files with comments, separators, interpolation-friendly values, and escapes', () => {
     expect(parseProperties(`
       # comment
-      app.title = QuantClaw
+      app.title = QuantAgent
       app.subtitle: AI Trading OS
       app.greeting = Hello {name}
-      app.path = C:\\\\data\\\\quantclaw
+      app.path = C:\\\\data\\\\quantagent
       app.unicode = \\u4eea\\u8868\\u76d8
     `)).toEqual({
-      'app.title': 'QuantClaw',
+      'app.title': 'QuantAgent',
       'app.subtitle': 'AI Trading OS',
       'app.greeting': 'Hello {name}',
-      'app.path': 'C:\\data\\quantclaw',
+      'app.path': 'C:\\data\\quantagent',
       'app.unicode': '仪表盘',
     });
   });
@@ -44,15 +44,15 @@ describe('i18n', () => {
     );
 
     expect(screen.getByText('zh-CN')).toBeInTheDocument();
-    expect(screen.getByText('你好 QuantClaw')).toBeInTheDocument();
+    expect(screen.getByText('你好 QuantAgent')).toBeInTheDocument();
     expect(screen.getByText('仅中文回退')).toBeInTheDocument();
     expect(screen.getByText('test.missingEverywhere')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'ja' }));
 
     expect(screen.getByText('ja-JP')).toBeInTheDocument();
-    expect(localStorage.getItem('quantclaw.locale')).toBe('ja-JP');
-    expect(screen.getByText('こんにちは QuantClaw')).toBeInTheDocument();
+    expect(localStorage.getItem('quantagent.locale')).toBe('ja-JP');
+    expect(screen.getByText('こんにちは QuantAgent')).toBeInTheDocument();
     expect(screen.getByText('仅中文回退')).toBeInTheDocument();
   });
 
@@ -72,7 +72,7 @@ describe('i18n', () => {
 
     await user.selectOptions(selector, 'en-US');
 
-    expect(localStorage.getItem('quantclaw.locale')).toBe('en-US');
+    expect(localStorage.getItem('quantagent.locale')).toBe('en-US');
   });
 
   it('keeps locale files complete across Chinese, English, and Japanese', () => {

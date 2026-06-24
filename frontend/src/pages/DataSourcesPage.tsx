@@ -79,7 +79,7 @@ export default function DataSourcesPage() {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<Database size={24} />}
         title={t('dataSources.title')}
@@ -89,33 +89,33 @@ export default function DataSourcesPage() {
       {error && <FeedbackBanner tone="danger">{apiErrorMessage(error)}</FeedbackBanner>}
       {message && <FeedbackBanner>{message}</FeedbackBanner>}
       {loading ? (
-        <div className="neu-card qc-empty">{t('dataSources.loading')}</div>
+        <div className="neu-card qa-empty">{t('dataSources.loading')}</div>
       ) : (
-        <div className="qc-strategy-grid">
+        <div className="qa-strategy-grid">
           {sources.map(source => (
-            <article className="neu-card qc-strategy-card" key={source.id}>
-              <div className="qc-card-title-row">
+            <article className="neu-card qa-strategy-card" key={source.id}>
+              <div className="qa-card-title-row">
                 <div>
                   <h3>{source.name}</h3>
                   <p>{source.provider === 'mock' ? `mock / ${source.mock_scenario}` : `ccxt / ${source.exchange}`}</p>
                 </div>
-                <span className={`qc-status-pill qc-status-pill--${source.enabled ? 'running' : 'stopped'}`}>
+                <span className={`qa-status-pill qa-status-pill--${source.enabled ? 'running' : 'stopped'}`}>
                   {source.is_default ? 'DEFAULT' : source.enabled ? t('common.enabled') : t('common.disabled')}
                 </span>
               </div>
-              <div className="qc-strategy-meta">
+              <div className="qa-strategy-meta">
                 <div><span>{t('dataSources.candleCount')}</span><strong>{source.candle_count ?? 0}</strong></div>
                 <div><span>{t('dataSources.latestCandle')}</span><strong>{formatTime(source.latest_candle_time)}</strong></div>
                 <div><span>{t('dataSources.timeframe')}</span><strong>{source.config?.timeframe || '--'}</strong></div>
               </div>
-              <div className="qc-reason">
+              <div className="qa-reason">
                 {(source.markets || []).slice(0, 4).map(item => `${item.symbol} ${item.timeframe}: ${item.count}`).join(' / ') || t('dataSources.noCandles')}
               </div>
-              <div className="qc-card-actions qc-strategy-actions">
-                <button className="neu-btn qc-text-btn" disabled={busyId === source.id || source.is_default} onClick={() => makeDefault(source)}>
+              <div className="qa-card-actions qa-strategy-actions">
+                <button className="neu-btn qa-text-btn" disabled={busyId === source.id || source.is_default} onClick={() => makeDefault(source)}>
                   <Star size={15} /> {t('dataSources.setDefault')}
                 </button>
-                <button className="neu-btn qc-text-btn" disabled={busyId === source.id || !source.enabled} onClick={() => fetchCandles(source)}>
+                <button className="neu-btn qa-text-btn" disabled={busyId === source.id || !source.enabled} onClick={() => fetchCandles(source)}>
                   <Play size={15} /> {t('dataSources.fetchCandles')}
                 </button>
               </div>

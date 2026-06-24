@@ -168,7 +168,7 @@ export default function MarketPage() {
       : t('market.noSource');
 
   return (
-    <div className="qc-page qc-market-shell">
+    <div className="qa-page qa-market-shell">
       <PageHeader
         icon={<LineChart size={24} />}
         title={t('market.title')}
@@ -176,8 +176,8 @@ export default function MarketPage() {
         actions={<button className="neu-btn" onClick={() => loadMarket(true)} disabled={loading}><RefreshCw size={16} /> {t('common.refreshMarket')}</button>}
       />
       {error && <FeedbackBanner tone="danger">{error}</FeedbackBanner>}
-      <div className="neu-card qc-market-toolbar">
-        <div className="qc-inline-actions">
+      <div className="neu-card qa-market-toolbar">
+        <div className="qa-inline-actions">
           <select className="neu-input" value={dataSourceId} onChange={event => changeMarket('data_source_id', event.target.value)}>
             <option value="">{t('market.defaultDataSource')}</option>
             {dataSources.map(source => (
@@ -186,23 +186,23 @@ export default function MarketPage() {
               </option>
             ))}
           </select>
-          <select className="neu-input qc-symbol-select" value={symbol} onChange={event => changeMarket('symbol', event.target.value)}>
+          <select className="neu-input qa-symbol-select" value={symbol} onChange={event => changeMarket('symbol', event.target.value)}>
             {symbols.map(item => <option key={item}>{item}</option>)}
           </select>
           <select className="neu-input" value={timeframe} onChange={event => changeMarket('timeframe', event.target.value)}>
             {timeframes.map(item => <option key={item}>{item}</option>)}
           </select>
         </div>
-        <div className="qc-market-stats">
+        <div className="qa-market-stats">
           <span>{symbol.replace('_', '/')}</span>
           <span>{sourceLabel} / {timeframe}</span>
           <span>{t('market.candles', { count: candles.length })}</span>
           <span>{t('market.fillsSignals', { fills: visibleTrades.length, signals: visibleSignals.length })}</span>
         </div>
       </div>
-      <div className="neu-card qc-canvas-wrap">
+      <div className="neu-card qa-canvas-wrap">
         {loading && candles.length === 0 ? (
-          <div className="qc-empty"><Activity className="spin" size={18} /> {t('market.loading')}</div>
+          <div className="qa-empty"><Activity className="spin" size={18} /> {t('market.loading')}</div>
         ) : candles.length ? (
           <TradingChart
             candles={candles}
@@ -211,7 +211,7 @@ export default function MarketPage() {
             initialBars={240}
           />
         ) : (
-          <div className="qc-empty">{t('market.noCandles')}</div>
+          <div className="qa-empty">{t('market.noCandles')}</div>
         )}
       </div>
       <MarketOverlayControls
@@ -226,11 +226,11 @@ export default function MarketPage() {
         onBotChange={setSelectedBotId}
         onChange={setVisibleOverlays}
       />
-      <div className="qc-market-legend">
-        <span><i className="qc-legend-buy" />{t('market.legendFill')}</span>
-        <span><i className="qc-legend-sell" />{t('market.legendSell')}</span>
-        <span><i className="qc-legend-live" />{t('market.legendLive')}</span>
-        <span><i className="qc-legend-signal" />{t('market.legendSignal')}</span>
+      <div className="qa-market-legend">
+        <span><i className="qa-legend-buy" />{t('market.legendFill')}</span>
+        <span><i className="qa-legend-sell" />{t('market.legendSell')}</span>
+        <span><i className="qa-legend-live" />{t('market.legendLive')}</span>
+        <span><i className="qa-legend-signal" />{t('market.legendSignal')}</span>
       </div>
     </div>
   );

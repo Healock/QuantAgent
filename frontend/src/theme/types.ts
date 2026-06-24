@@ -1,5 +1,5 @@
 export type ThemeMode = 'light' | 'dark';
-export type ThemePreset = 'quantclaw' | 'neumorphism' | 'custom';
+export type ThemePreset = 'quantagent' | 'neumorphism' | 'custom';
 
 export type PaletteSide = {
   brand: string;
@@ -18,7 +18,7 @@ export type ThemePresetDefinition = {
   palette: ThemePalette;
 };
 
-export type QuantClawThemeContext = {
+export type QuantAgentThemeContext = {
   theme: ThemeMode;
   preset: ThemePreset;
   palette: ThemePalette;

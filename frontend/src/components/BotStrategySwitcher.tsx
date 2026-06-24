@@ -31,40 +31,40 @@ function percent(value?: number) {
 export function BotStrategySwitcher({ strategies, busy, onSelect, onBacktest }: Props) {
   const { t } = useI18n();
   if (!strategies.length) {
-    return <div className="neu-card-inset qc-log-entry qc-muted">{t('strategySwitcher.empty')}</div>;
+    return <div className="neu-card-inset qa-log-entry qa-muted">{t('strategySwitcher.empty')}</div>;
   }
 
   return (
-    <div className="qc-strategy-switcher" aria-label={t('strategySwitcher.label')}>
+    <div className="qa-strategy-switcher" aria-label={t('strategySwitcher.label')}>
       {strategies.map(strategy => {
         const canSelect = !strategy.is_active && strategy.latest_backtest?.status === 'PASSED';
         return (
-          <div key={strategy.id} className="neu-card-inset qc-strategy-entry">
-            <div className="qc-log-entry__head">
+          <div key={strategy.id} className="neu-card-inset qa-strategy-entry">
+            <div className="qa-log-entry__head">
               <div>
-                <span className="qc-log-entry__type">{strategy.name}</span>
-                <span className="qc-muted"> / {strategy.latest_version?.version || '--'}</span>
+                <span className="qa-log-entry__type">{strategy.name}</span>
+                <span className="qa-muted"> / {strategy.latest_version?.version || '--'}</span>
               </div>
-              {strategy.is_active ? <span className="neu-tag qc-success">{t('strategySwitcher.current')}</span> : <span className="qc-muted">{strategy.status}</span>}
+              {strategy.is_active ? <span className="neu-tag qa-success">{t('strategySwitcher.current')}</span> : <span className="qa-muted">{strategy.status}</span>}
             </div>
-            <div className="qc-strategy-metrics">
+            <div className="qa-strategy-metrics">
               <div><strong>{strategy.latest_backtest?.status || 'NO_BACKTEST'}</strong><span>{t('strategySwitcher.gate')}</span></div>
               <div><strong>{percent(strategy.latest_backtest?.total_return)}</strong><span>{t('strategySwitcher.return')}</span></div>
               <div><strong>{strategy.latest_backtest?.trade_count ?? 0}</strong><span>{t('strategySwitcher.trades')}</span></div>
             </div>
-            <div className="qc-action-group qc-small-top">
+            <div className="qa-action-group qa-small-top">
               {canSelect && (
-                <button className="neu-btn qc-text-btn" aria-label={t('strategySwitcher.setCurrentNamed', { name: strategy.name })} onClick={() => onSelect(strategy.id)} disabled={busy}>
+                <button className="neu-btn qa-text-btn" aria-label={t('strategySwitcher.setCurrentNamed', { name: strategy.name })} onClick={() => onSelect(strategy.id)} disabled={busy}>
                   <Check size={15} /> {t('strategySwitcher.setCurrent')}
                 </button>
               )}
               {onBacktest && (
-                <button className="neu-btn qc-text-btn" onClick={() => onBacktest(strategy.id)} disabled={busy}>
+                <button className="neu-btn qa-text-btn" onClick={() => onBacktest(strategy.id)} disabled={busy}>
                   <RefreshCw size={15} /> {t('strategySwitcher.rerunBacktest')}
                 </button>
               )}
             </div>
-            {strategy.latest_backtest?.reason && <div className="qc-muted qc-small-top">{strategy.latest_backtest.reason}</div>}
+            {strategy.latest_backtest?.reason && <div className="qa-muted qa-small-top">{strategy.latest_backtest.reason}</div>}
           </div>
         );
       })}

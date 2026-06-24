@@ -101,10 +101,10 @@ function renderEvidenceSummary(item: ConversationMessage, t: (key: string, param
   if (!hasEvidence) return null;
 
   return (
-    <div className="qc-evidence-block">
-      <div className="qc-evidence-block__title">{t('conversation.evidence')}</div>
+    <div className="qa-evidence-block">
+      <div className="qa-evidence-block__title">{t('conversation.evidence')}</div>
       {market && (
-        <div className="qc-evidence-row">
+        <div className="qa-evidence-row">
           <strong>{t('conversation.market')}</strong>
           <span>
             {market.symbol || '-'} {market.timeframe || '-'} · {market.provider || '-'}
@@ -120,7 +120,7 @@ function renderEvidenceSummary(item: ConversationMessage, t: (key: string, param
         </div>
       )}
       {news && (
-        <div className="qc-evidence-row">
+        <div className="qa-evidence-row">
           <strong>{t('conversation.news')}</strong>
           <span>
             {news.profile || '-'}{news.mode ? `/${news.mode}` : ''} · {news.event_count ?? 0} events
@@ -129,7 +129,7 @@ function renderEvidenceSummary(item: ConversationMessage, t: (key: string, param
         </div>
       )}
       {account && (
-        <div className="qc-evidence-row">
+        <div className="qa-evidence-row">
           <strong>{t('conversation.account')}</strong>
           <span>
             {account.currency || 'USDT'} cash {formatEvidenceNumber(account.current_cash, 2)}
@@ -138,7 +138,7 @@ function renderEvidenceSummary(item: ConversationMessage, t: (key: string, param
         </div>
       )}
       {strategy && (
-        <div className="qc-evidence-row">
+        <div className="qa-evidence-row">
           <strong>{t('conversation.strategy')}</strong>
           <span>
             {strategy.active_name || strategy.active_id || 'none'}
@@ -281,19 +281,19 @@ const ConversationPage = () => {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<MessageSquare size={22} />}
         title={t('conversation.title')}
         subtitle={t('conversation.subtitle')}
         actions={(
-          <button className="neu-btn qc-text-btn" onClick={() => loadConversation()} disabled={!selectedBotId}>
+          <button className="neu-btn qa-text-btn" onClick={() => loadConversation()} disabled={!selectedBotId}>
             <RefreshCw size={16} /> {t('common.refresh')}
           </button>
         )}
       />
 
-      <div className="neu-card-inset qc-filter-bar">
+      <div className="neu-card-inset qa-filter-bar">
         <select
           className="neu-input"
           value={selectedBotId}
@@ -308,7 +308,7 @@ const ConversationPage = () => {
         {selectedBot && (
           <>
             <span className="neu-tag">{selectedBot.mode}</span>
-            <span className={`neu-tag ${selectedBot.status === 'RUNNING' ? 'qc-success' : 'qc-muted'}`}>{selectedBot.status}</span>
+            <span className={`neu-tag ${selectedBot.status === 'RUNNING' ? 'qa-success' : 'qa-muted'}`}>{selectedBot.status}</span>
             <span className="neu-tag">{t('conversation.openclawStatus', { status: selectedBot.runtime_config?.openclaw_enabled ? t('conversation.enabled') : t('conversation.disabled') })}</span>
           </>
         )}
@@ -316,39 +316,39 @@ const ConversationPage = () => {
 
       {error && <FeedbackBanner tone="danger">{error}</FeedbackBanner>}
 
-      <div className="qc-conversation-layout">
-        <section className="neu-card qc-conversation-panel">
-          <div className="qc-action-group qc-conversation-tools">
-            <button className="neu-btn qc-text-btn" disabled={!selectedBotId || Boolean(toolBusy)} onClick={() => runResearchTool('generate_strategy')}>
+      <div className="qa-conversation-layout">
+        <section className="neu-card qa-conversation-panel">
+          <div className="qa-action-group qa-conversation-tools">
+            <button className="neu-btn qa-text-btn" disabled={!selectedBotId || Boolean(toolBusy)} onClick={() => runResearchTool('generate_strategy')}>
               <Sparkles size={16} /> {t('conversation.generateStrategy')}
             </button>
-            <button className="neu-btn qc-text-btn" disabled={!selectedBotId || Boolean(toolBusy)} onClick={() => runResearchTool('revise_strategy')}>
+            <button className="neu-btn qa-text-btn" disabled={!selectedBotId || Boolean(toolBusy)} onClick={() => runResearchTool('revise_strategy')}>
               <Sparkles size={16} /> {t('conversation.reviseStrategy')}
             </button>
-            <button className="neu-btn qc-text-btn" disabled={!selectedBotId || Boolean(toolBusy)} onClick={() => runResearchTool('strategy_backtest_artifact')}>
+            <button className="neu-btn qa-text-btn" disabled={!selectedBotId || Boolean(toolBusy)} onClick={() => runResearchTool('strategy_backtest_artifact')}>
               <TestTube2 size={16} /> {t('conversation.runBacktest')}
             </button>
             {selectedBot?.resolved_market_config?.provider === 'mock' && (
-              <button className="neu-btn qc-text-btn" disabled={!selectedBotId || Boolean(toolBusy) || selectedBot.status !== 'RUNNING'} onClick={() => runResearchTool('advance_mock')}>
+              <button className="neu-btn qa-text-btn" disabled={!selectedBotId || Boolean(toolBusy) || selectedBot.status !== 'RUNNING'} onClick={() => runResearchTool('advance_mock')}>
                 <Activity size={16} /> {t('conversation.advanceMock')}
               </button>
             )}
           </div>
-          <div className="qc-conversation-stream" ref={streamRef}>
+          <div className="qa-conversation-stream" ref={streamRef}>
             {loading ? (
-              <div className="qc-empty">{t('conversation.loading')}</div>
+              <div className="qa-empty">{t('conversation.loading')}</div>
             ) : !conversation?.messages.length ? (
-              <div className="qc-empty">{t('conversation.empty')}</div>
+              <div className="qa-empty">{t('conversation.empty')}</div>
             ) : conversation.messages.map(item => (
-              <div key={item.id} className={`qc-chat-bubble qc-chat-bubble--${item.role}`}>
-                <div className="qc-chat-bubble__meta">
+              <div key={item.id} className={`qa-chat-bubble qa-chat-bubble--${item.role}`}>
+                <div className="qa-chat-bubble__meta">
                   <span>{item.role === 'assistant' ? 'OpenClaw' : item.role === 'user' ? t('conversation.you') : item.event_type}</span>
                   <span>{item.created_at || '-'}</span>
                 </div>
-                <div className="qc-chat-bubble__text">{compactText(item.text, t('conversation.emptyMessage'))}</div>
+                <div className="qa-chat-bubble__text">{compactText(item.text, t('conversation.emptyMessage'))}</div>
                 {renderEvidenceSummary(item, t)}
                 {item.openclaw_meta && (
-                  <div className="qc-chat-bubble__usage">
+                  <div className="qa-chat-bubble__usage">
                     {item.openclaw_meta.provider}/{item.openclaw_meta.model}
                     {item.openclaw_meta.duration_ms ? ` · ${(item.openclaw_meta.duration_ms / 1000).toFixed(1)}s` : ''}
                     {formatUsage(item.openclaw_meta.usage) ? ` · ${formatUsage(item.openclaw_meta.usage)}` : ''}
@@ -358,7 +358,7 @@ const ConversationPage = () => {
             ))}
           </div>
 
-          <div className="neu-card-inset qc-conversation-input">
+          <div className="neu-card-inset qa-conversation-input">
             <input
               className="neu-input"
               placeholder={t('conversation.inputPlaceholder')}
@@ -368,37 +368,37 @@ const ConversationPage = () => {
                 if (event.key === 'Enter') sendMessage();
               }}
             />
-            <button className="neu-btn qc-btn-primary" onClick={sendMessage} disabled={sending || !selectedBotId}>
+            <button className="neu-btn qa-btn-primary" onClick={sendMessage} disabled={sending || !selectedBotId}>
               <Send size={16} /> {sending ? t('conversation.sending') : t('conversation.send')}
             </button>
           </div>
         </section>
 
-        <aside className="neu-card qc-conversation-side">
+        <aside className="neu-card qa-conversation-side">
           <h3><Bot size={18} /> {t('conversation.transcript')}</h3>
           {!conversation ? (
-            <div className="qc-muted">{t('conversation.selectBotTranscript')}</div>
+            <div className="qa-muted">{t('conversation.selectBotTranscript')}</div>
           ) : (
             <>
-              <div className="qc-kv-list">
+              <div className="qa-kv-list">
                 <div><span>state</span><strong>{conversation.openclaw.exists ? 'exists' : 'missing'}</strong></div>
                 <div><span>sessions</span><strong>{conversation.openclaw.sessions_dir_exists ? 'found' : 'empty'}</strong></div>
                 <div><span>files</span><strong>{conversation.openclaw.transcripts.length}</strong></div>
               </div>
 
-              <div className="qc-transcript-list">
+              <div className="qa-transcript-list">
                 {conversation.openclaw.transcripts.length === 0 ? (
-                  <pre className="qc-terminal-block">
+                  <pre className="qa-terminal-block">
                     {`$ find ${conversation.openclaw.state_dir} -path '*/sessions/*.jsonl'\n# ${t('conversation.noTranscript')}`}
                   </pre>
                 ) : conversation.openclaw.transcripts.map(transcript => (
-                  <div key={transcript.file} className="qc-transcript-file">
-                    <div className="qc-transcript-file__head">
+                  <div key={transcript.file} className="qa-transcript-file">
+                    <div className="qa-transcript-file__head">
                       <strong>{transcript.file}</strong>
                       <span>{transcript.updated_at || '-'}</span>
                     </div>
                     {transcript.records.slice(-8).map(record => (
-                      <pre key={`${transcript.file}-${record.line}`} className="qc-terminal-block">
+                      <pre key={`${transcript.file}-${record.line}`} className="qa-terminal-block">
                         {[
                           `$ transcript line ${record.line}`,
                           record.model ? `# model=${record.model}` : '',

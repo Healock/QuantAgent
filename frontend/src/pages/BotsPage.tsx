@@ -317,7 +317,7 @@ type PersonaManifest = {
 
 type WorkspaceDocument = {
   file_name: string;
-  owner: 'quantclaw' | 'openclaw';
+  owner: 'quantagent' | 'openclaw';
   writable: boolean;
   exists: boolean;
   updated_at: string | null;
@@ -387,7 +387,7 @@ function prettyJson(value: unknown) {
 
 function terminalEvent(event: BotEvent) {
   return [
-    `$ quantclaw event --type ${event.event_type} --time ${event.created_at}`,
+    `$ quantagent event --type ${event.event_type} --time ${event.created_at}`,
     prettyJson(eventPayload(event)),
   ].join('\n');
 }
@@ -409,7 +409,7 @@ function sandboxLogFallback(botId: string, message: string): SandboxLogs {
   return {
     fetch_failed: true,
     sandbox: {
-      container_name: `qc-bot-${botId}`,
+      container_name: `qa-bot-${botId}`,
       exists: false,
       status: 'client_error',
       logs: [],
@@ -1017,10 +1017,10 @@ const BotsPage = () => {
     const strategy = strategiesByBot[bot.id]?.find(item => item.is_active) || bot.active_strategy;
     if (!strategy) {
       return (
-        <div className="qc-strategy-strip">
+        <div className="qa-strategy-strip">
           <div>
             <div>{t('bots.noActiveStrategy')}</div>
-            <div className="qc-muted">{t('bots.generateStrategyFirst')}</div>
+            <div className="qa-muted">{t('bots.generateStrategyFirst')}</div>
           </div>
         </div>
       );
@@ -1029,16 +1029,16 @@ const BotsPage = () => {
     const backtest = strategy.latest_backtest;
     const version = strategy.latest_version?.version || '-';
     return (
-      <div className="qc-strategy-strip">
+      <div className="qa-strategy-strip">
         <div>
           <div>{strategy.name}</div>
-          <div className="qc-muted">v{version} · {strategy.status}</div>
+          <div className="qa-muted">v{version} · {strategy.status}</div>
         </div>
         <div>
-          <div className={(backtest?.total_return || 0) >= 0 ? 'qc-success' : 'qc-danger'}>
+          <div className={(backtest?.total_return || 0) >= 0 ? 'qa-success' : 'qa-danger'}>
             {formatPct((backtest?.total_return || 0) * 100)}
           </div>
-          <div className="qc-muted">{t('bots.backtestTrades', { count: backtest?.trade_count ?? 0 })}</div>
+          <div className="qa-muted">{t('bots.backtestTrades', { count: backtest?.trade_count ?? 0 })}</div>
         </div>
       </div>
     );
@@ -1047,10 +1047,10 @@ const BotsPage = () => {
   const renderMarketSummary = (bot: Bot) => {
     if (bot.data_source_error) {
       return (
-        <div className="qc-market-strip">
+        <div className="qa-market-strip">
           <div>
-            <div className="qc-danger">{t('bots.dataSourceError')}</div>
-            <div className="qc-muted">{bot.data_source_error}</div>
+            <div className="qa-danger">{t('bots.dataSourceError')}</div>
+            <div className="qa-muted">{bot.data_source_error}</div>
           </div>
         </div>
       );
@@ -1061,10 +1061,10 @@ const BotsPage = () => {
       ? `mock / ${market.scenario || 'clean_macd_long'}`
       : `ccxt / ${market.exchange || 'okx'}`;
     return (
-      <div className="qc-market-strip">
+      <div className="qa-market-strip">
         <div>
           <div>{label}</div>
-          <div className="qc-muted">{market.symbol || bot.allowed_symbols?.[0] || 'ETH_USDT'} · {market.timeframe || '1h'}</div>
+          <div className="qa-muted">{market.symbol || bot.allowed_symbols?.[0] || 'ETH_USDT'} · {market.timeframe || '1h'}</div>
         </div>
       </div>
     );
@@ -1074,22 +1074,22 @@ const BotsPage = () => {
     const enabled = Boolean(bot.runtime_config?.openclaw_enabled);
     const status = bot.status;
     let label = t('bots.openclawDisabled');
-    let className = 'qc-muted';
+    let className = 'qa-muted';
     if (enabled && status === 'RUNNING') {
       label = t('bots.openclawRunning');
-      className = 'qc-success';
+      className = 'qa-success';
     } else if (enabled && status === 'ERROR') {
       label = t('bots.openclawFailed');
-      className = 'qc-danger';
+      className = 'qa-danger';
     } else if (enabled) {
       label = t('bots.openclawPending');
-      className = 'qc-muted';
+      className = 'qa-muted';
     }
     return (
-      <div className="qc-market-strip">
+      <div className="qa-market-strip">
         <div>
           <div className={className}>{label}</div>
-          <div className="qc-muted">{bot.runtime_config?.openclaw_command || 'openclaw'}</div>
+          <div className="qa-muted">{bot.runtime_config?.openclaw_command || 'openclaw'}</div>
         </div>
       </div>
     );
@@ -1128,22 +1128,22 @@ const BotsPage = () => {
   const renderBotEditPanel = () => (
     <>
       {formData.mode === 'LIVE' && (
-        <div className="neu-card-inset qc-source-mode-card qc-live-execution-card">
-          <div className="qc-section-head">
+        <div className="neu-card-inset qa-source-mode-card qa-live-execution-card">
+          <div className="qa-section-head">
             <h4>{t('bots.liveExecution')}</h4>
-            <span className="qc-danger">{t('bots.liveExecutionWarning')}</span>
+            <span className="qa-danger">{t('bots.liveExecutionWarning')}</span>
           </div>
           <div>
-            <label className="qc-label">{t('bots.verifiedAdapter')}</label>
-            <select className="neu-input qc-field" value={formData.exchange_adapter_id} onChange={e => setFormData({ ...formData, exchange_adapter_id: e.target.value })}>
+            <label className="qa-label">{t('bots.verifiedAdapter')}</label>
+            <select className="neu-input qa-field" value={formData.exchange_adapter_id} onChange={e => setFormData({ ...formData, exchange_adapter_id: e.target.value })}>
               <option value="">{t('bots.selectEligibleAdapter')}</option>
               {eligibleAdapters.map(adapter => (
                 <option key={adapter.id} value={adapter.id}>{adapter.name} / {adapter.exchange_code.toUpperCase()} / verified</option>
               ))}
             </select>
-            {eligibleAdapters.length === 0 && <div className="qc-reason">{t('bots.noEligibleAdapter')}</div>}
+            {eligibleAdapters.length === 0 && <div className="qa-reason">{t('bots.noEligibleAdapter')}</div>}
           </div>
-          <div className="qc-meta-row">
+          <div className="qa-meta-row">
             <span className="neu-tag">{t('bots.isolatedOnly')}</span>
             <span className="neu-tag">{t('bots.protectiveRequired')}</span>
             <span className="neu-tag">{t('bots.confirmRequired')}</span>
@@ -1151,12 +1151,12 @@ const BotsPage = () => {
         </div>
       )}
 
-      <div className="neu-card-inset qc-market-config-box">
-        <div className="qc-section-head">
+      <div className="neu-card-inset qa-market-config-box">
+        <div className="qa-section-head">
           <h3>{t('bots.runtime')}</h3>
-          <span className="qc-muted">{t('bots.runtimeHelp')}</span>
+          <span className="qa-muted">{t('bots.runtimeHelp')}</span>
         </div>
-        <label className="qc-inline-check">
+        <label className="qa-inline-check">
           <input
             type="checkbox"
             checked={formData.openclaw_enabled}
@@ -1164,19 +1164,19 @@ const BotsPage = () => {
           />
           {t('bots.enableOpenclaw')}
         </label>
-        <div className="qc-form-row">
+        <div className="qa-form-row">
           <div>
-            <label className="qc-label">{t('bots.openclawCommand')}</label>
+            <label className="qa-label">{t('bots.openclawCommand')}</label>
             <input
-              className="neu-input qc-field"
+              className="neu-input qa-field"
               value={formData.openclaw_command}
               onChange={e => setFormData({ ...formData, openclaw_command: e.target.value })}
             />
           </div>
           <div>
-            <label className="qc-label">{t('bots.openclawAgent')}</label>
+            <label className="qa-label">{t('bots.openclawAgent')}</label>
             <input
-              className="neu-input qc-field"
+              className="neu-input qa-field"
               value={formData.openclaw_agent_id}
               onChange={e => setFormData({ ...formData, openclaw_agent_id: e.target.value })}
             />
@@ -1184,15 +1184,15 @@ const BotsPage = () => {
         </div>
       </div>
 
-      <div className="neu-card-inset qc-market-config-box">
-        <div className="qc-section-head">
+      <div className="neu-card-inset qa-market-config-box">
+        <div className="qa-section-head">
           <h3>{t('bots.marketSource')}</h3>
-          <span className="qc-muted">{t('bots.marketSourceHelp')}</span>
+          <span className="qa-muted">{t('bots.marketSourceHelp')}</span>
         </div>
         <div>
-          <label className="qc-label">{t('bots.dataSource')}</label>
+          <label className="qa-label">{t('bots.dataSource')}</label>
           <select
-            className="neu-input qc-field"
+            className="neu-input qa-field"
             value={formData.data_source_id}
             onChange={e => setFormData({ ...formData, data_source_id: e.target.value, market_inherit_global: !e.target.value })}
           >
@@ -1204,39 +1204,39 @@ const BotsPage = () => {
             ))}
           </select>
         </div>
-        <div className="qc-reason">
+        <div className="qa-reason">
           {selectedFormDataSource
             ? `${selectedFormDataSource.provider === 'mock' ? 'Mock replay' : 'CCXT market'} · ${selectedFormDataSource.provider === 'mock' ? selectedFormDataSource.mock_scenario : selectedFormDataSource.exchange} · ${selectedFormDataSource.config?.timeframe || '1h'}`
             : t('bots.defaultDataSourceHelp')}
         </div>
         {selectedFormDataSource?.provider === 'mock' && (
-          <div className="neu-card-inset qc-source-mode-card">
-            <div className="qc-section-head">
+          <div className="neu-card-inset qa-source-mode-card">
+            <div className="qa-section-head">
               <h4>{t('bots.mockReplay')}</h4>
-              <span className="qc-muted">{t('bots.mockReplayHelp')}</span>
+              <span className="qa-muted">{t('bots.mockReplayHelp')}</span>
             </div>
-            <div className="qc-form-row">
-              <div><span className="qc-label">{t('bots.scenario')}</span><strong>{selectedFormDataSource.mock_scenario || 'clean_macd_long'}</strong></div>
-              <div><span className="qc-label">{t('bots.seed')}</span><strong>{selectedFormDataSource.seed ?? 42}</strong></div>
+            <div className="qa-form-row">
+              <div><span className="qa-label">{t('bots.scenario')}</span><strong>{selectedFormDataSource.mock_scenario || 'clean_macd_long'}</strong></div>
+              <div><span className="qa-label">{t('bots.seed')}</span><strong>{selectedFormDataSource.seed ?? 42}</strong></div>
             </div>
           </div>
         )}
         {selectedFormDataSource?.provider === 'ccxt' && (
-          <div className="neu-card-inset qc-source-mode-card">
-            <div className="qc-section-head">
+          <div className="neu-card-inset qa-source-mode-card">
+            <div className="qa-section-head">
               <h4>{t('bots.ccxtMarket')}</h4>
-              <span className="qc-muted">{t('bots.ccxtMarketHelp')}</span>
+              <span className="qa-muted">{t('bots.ccxtMarketHelp')}</span>
             </div>
-            <div><span className="qc-label">{t('bots.exchange')}</span><strong>{selectedFormDataSource.exchange || 'okx'}</strong></div>
+            <div><span className="qa-label">{t('bots.exchange')}</span><strong>{selectedFormDataSource.exchange || 'okx'}</strong></div>
           </div>
         )}
       </div>
-      <div className="neu-card-inset qc-market-config-box">
-        <div className="qc-section-head">
+      <div className="neu-card-inset qa-market-config-box">
+        <div className="qa-section-head">
           <h3>{t('bots.newsSource')}</h3>
-          <span className="qc-muted">{t('bots.newsSourceHelp')}</span>
+          <span className="qa-muted">{t('bots.newsSourceHelp')}</span>
         </div>
-        <label className="qc-inline-check">
+        <label className="qa-inline-check">
           <input
             type="checkbox"
             checked={formData.news_inherit_global}
@@ -1245,9 +1245,9 @@ const BotsPage = () => {
           {t('bots.inheritNews')}
         </label>
         <div>
-          <label className="qc-label">{t('bots.newsProfile')}</label>
+          <label className="qa-label">{t('bots.newsProfile')}</label>
           <select
-            className="neu-input qc-field"
+            className="neu-input qa-field"
             value={formData.news_profile_id}
             onChange={e => setFormData({ ...formData, news_profile_id: e.target.value })}
             disabled={formData.news_inherit_global}
@@ -1262,27 +1262,27 @@ const BotsPage = () => {
         </div>
       </div>
       <div>
-        <label className="qc-label">{t('bots.name')}</label>
-        <input type="text" className="neu-input qc-field" placeholder={t('bots.namePlaceholder')}
+        <label className="qa-label">{t('bots.name')}</label>
+        <input type="text" className="neu-input qa-field" placeholder={t('bots.namePlaceholder')}
           value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
       </div>
 
       <div>
-        <label className="qc-label">{t('bots.description')}</label>
-        <input type="text" className="neu-input qc-field" placeholder={t('bots.descriptionPlaceholder')}
+        <label className="qa-label">{t('bots.description')}</label>
+        <input type="text" className="neu-input qa-field" placeholder={t('bots.descriptionPlaceholder')}
           value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })} />
       </div>
 
-      <div className="neu-card-inset qc-card-compact">
-        <div className="qc-section-head">
+      <div className="neu-card-inset qa-card-compact">
+        <div className="qa-section-head">
           <h3>{t('bots.personaSection')}</h3>
-          <span className="qc-muted">{t('bots.personaHelp')}</span>
+          <span className="qa-muted">{t('bots.personaHelp')}</span>
         </div>
-        <div className="qc-form-row">
+        <div className="qa-form-row">
           <label>
-            <span className="qc-label">{t('bots.persona')}</span>
+            <span className="qa-label">{t('bots.persona')}</span>
             <select
-              className="neu-input qc-field"
+              className="neu-input qa-field"
               value={resolvePersonaPresetId(formData.persona_config, personaManifest)}
               onChange={e => setFormData({
                 ...formData,
@@ -1297,18 +1297,18 @@ const BotsPage = () => {
         </div>
       </div>
 
-      <div className="qc-form-row">
+      <div className="qa-form-row">
         <div>
-          <label className="qc-label">{t('bots.runMode')}</label>
-          <select className="neu-input qc-field"
+          <label className="qa-label">{t('bots.runMode')}</label>
+          <select className="neu-input qa-field"
             value={formData.mode} onChange={e => setFormData({ ...formData, mode: e.target.value as BotMode })}>
             <option value="SIMULATION">{t('bots.simulationMode')}</option>
             <option value="LIVE">{t('bots.liveMode')}</option>
           </select>
         </div>
         <div>
-          <label className="qc-label">{t('bots.modelGroup')}</label>
-          <select className="neu-input qc-field"
+          <label className="qa-label">{t('bots.modelGroup')}</label>
+          <select className="neu-input qa-field"
             value={formData.model_group_id}
             onChange={e => setFormData({ ...formData, model_group_id: e.target.value })}>
             <option value="">{t('bots.useDefaultModelGroup')}</option>
@@ -1321,78 +1321,78 @@ const BotsPage = () => {
         </div>
       </div>
 
-      <div className="qc-form-row">
+      <div className="qa-form-row">
         <div>
-          <label className="qc-label">{t('bots.whitelist')}</label>
-          <input type="text" className="neu-input qc-field" placeholder="BTC_USDT, ETH_USDT"
+          <label className="qa-label">{t('bots.whitelist')}</label>
+          <input type="text" className="neu-input qa-field" placeholder="BTC_USDT, ETH_USDT"
             value={formData.allowed_symbols} onChange={e => setFormData({ ...formData, allowed_symbols: e.target.value })} />
         </div>
         <div>
-          <label className="qc-label">{t('bots.feeRate')}</label>
-          <input type="number" min="0" step="0.0001" className="neu-input qc-field"
+          <label className="qa-label">{t('bots.feeRate')}</label>
+          <input type="number" min="0" step="0.0001" className="neu-input qa-field"
             value={formData.fee_rate} onChange={e => setFormData({ ...formData, fee_rate: e.target.value })} />
         </div>
       </div>
 
-      <div className="neu-card-inset qc-market-config-box">
-        <div className="qc-section-head">
+      <div className="neu-card-inset qa-market-config-box">
+        <div className="qa-section-head">
           <h3>{t('bots.paperAccount')}</h3>
-          <span className="qc-muted">{t('bots.paperAccountHelp')}</span>
+          <span className="qa-muted">{t('bots.paperAccountHelp')}</span>
         </div>
-        <div className="qc-form-row">
+        <div className="qa-form-row">
           <label>
-            <span className="qc-label">{t('bots.paperInitialCash')}</span>
+            <span className="qa-label">{t('bots.paperInitialCash')}</span>
             <input
               aria-label={t('bots.paperInitialCash')}
               type="number"
               min="1"
               step="100"
-              className="neu-input qc-field"
+              className="neu-input qa-field"
               value={formData.paper_initial_cash}
               onChange={e => setFormData({ ...formData, paper_initial_cash: e.target.value })}
             />
           </label>
           <label>
-            <span className="qc-label">{t('bots.paperCurrency')}</span>
+            <span className="qa-label">{t('bots.paperCurrency')}</span>
             <input
               aria-label={t('bots.paperCurrency')}
-              className="neu-input qc-field"
+              className="neu-input qa-field"
               value={formData.paper_currency}
               onChange={e => setFormData({ ...formData, paper_currency: e.target.value })}
             />
           </label>
           <label>
-            <span className="qc-label">{t('bots.paperFeeRate')}</span>
+            <span className="qa-label">{t('bots.paperFeeRate')}</span>
             <input
               aria-label={t('bots.paperFeeRate')}
               type="number"
               min="0"
               step="0.0001"
-              className="neu-input qc-field"
+              className="neu-input qa-field"
               value={formData.paper_fee_rate}
               onChange={e => setFormData({ ...formData, paper_fee_rate: e.target.value })}
             />
           </label>
         </div>
       </div>
-      <div className="qc-form-row">
+      <div className="qa-form-row">
         <div>
-          <label className="qc-label">{t('bots.maxLeverage')}</label>
-          <input type="number" min="1" step="1" className="neu-input qc-field"
+          <label className="qa-label">{t('bots.maxLeverage')}</label>
+          <input type="number" min="1" step="1" className="neu-input qa-field"
             value={formData.max_leverage} onChange={e => setFormData({ ...formData, max_leverage: e.target.value })} />
         </div>
         <div>
-          <label className="qc-label">{t('bots.defaultLeverage')}</label>
-          <input type="number" min="1" step="0.5" className="neu-input qc-field"
+          <label className="qa-label">{t('bots.defaultLeverage')}</label>
+          <input type="number" min="1" step="0.5" className="neu-input qa-field"
             value={formData.default_leverage} onChange={e => setFormData({ ...formData, default_leverage: e.target.value })} />
         </div>
       </div>
 
-      <div className="qc-form-row">
+      <div className="qa-form-row">
         <div>
-          <label className="qc-label">{t('bots.allowedDirections')}</label>
-          <div className="qc-check-row">
-            <label className="qc-inline-check">
+          <label className="qa-label">{t('bots.allowedDirections')}</label>
+          <div className="qa-check-row">
+            <label className="qa-inline-check">
               <input
                 type="checkbox"
                 checked={formHasDirection(formData.allowed_directions, 'LONG')}
@@ -1403,7 +1403,7 @@ const BotsPage = () => {
               />
               Long
             </label>
-            <label className="qc-inline-check">
+            <label className="qa-inline-check">
               <input
                 type="checkbox"
                 checked={formHasDirection(formData.allowed_directions, 'SHORT')}
@@ -1433,62 +1433,62 @@ const BotsPage = () => {
   const selectedFormDataSource = (marketSources?.data_sources || []).find(source => source.id === formData.data_source_id);
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<Cpu />}
         title={t('bots.title')}
         subtitle={t('bots.subtitle', { total: bots.length, running: runningCount })}
         actions={(
-          <button className="neu-btn qc-btn-primary" onClick={openCreateModal}>
+          <button className="neu-btn qa-btn-primary" onClick={openCreateModal}>
             <Plus size={18} /> {t('bots.create')}
           </button>
         )}
       />
 
-      <div className="qc-grid">
+      <div className="qa-grid">
         {loading ? <p>{t('bots.loading')}</p> : bots.map(bot => {
           const isRunning = bot.status === 'RUNNING';
           const isBusy = busyBotId === bot.id;
           return (
-            <div key={bot.id} className="neu-card qc-bot-card">
-              <div className="qc-bot-card__top">
+            <div key={bot.id} className="neu-card qa-bot-card">
+              <div className="qa-bot-card__top">
                 <div>
-                  <h3 className="qc-bot-card__title">
+                  <h3 className="qa-bot-card__title">
                     <Activity color={isRunning ? '#28a745' : 'var(--text-sub)'} size={20} />
                     {bot.name}
                   </h3>
-                  <p className="qc-bot-card__description">{bot.description || t('bots.noDescription')}</p>
+                  <p className="qa-bot-card__description">{bot.description || t('bots.noDescription')}</p>
                 </div>
-                <span className={`qc-status-pill ${isRunning ? 'qc-status-pill--running' : ''}`}>{bot.status}</span>
+                <span className={`qa-status-pill ${isRunning ? 'qa-status-pill--running' : ''}`}>{bot.status}</span>
               </div>
 
-              <div className="qc-meta-row">
+              <div className="qa-meta-row">
                 <span className="neu-tag">{t('bots.mode')}: {bot.mode}</span>
                 {bot.mode === 'LIVE' && <span className="neu-tag">{t('bots.liveGate')}: {bot.live_gate_status || 'UNCONFIGURED'}</span>}
                 <span className="neu-tag">{t('bots.symbols')}: {bot.allowed_symbols?.length || 0}</span>
               </div>
 
-              <div className="neu-card-inset qc-event-preview">{renderMarketSummary(bot)}</div>
-              <div className="neu-card-inset qc-event-preview">{renderOpenClawStatus(bot)}</div>
-              <div className="neu-card-inset qc-event-preview">{renderStrategySummary(bot)}</div>
+              <div className="neu-card-inset qa-event-preview">{renderMarketSummary(bot)}</div>
+              <div className="neu-card-inset qa-event-preview">{renderOpenClawStatus(bot)}</div>
+              <div className="neu-card-inset qa-event-preview">{renderStrategySummary(bot)}</div>
 
-              <div className="qc-actions">
+              <div className="qa-actions">
                 <button
-                  className={`neu-btn qc-text-btn ${isRunning ? 'qc-danger' : 'qc-success'}`}
+                  className={`neu-btn qa-text-btn ${isRunning ? 'qa-danger' : 'qa-success'}`}
                   onClick={() => toggleBotStatus(bot)}
                   disabled={isBusy || Boolean(bot.data_source_error)}
                 >
                   {isRunning ? <><Square size={16} /> {t('bots.stop')}</> : <><Play size={16} /> {t('bots.start')}</>}
                 </button>
-                {bot.data_source_error && <span className="qc-reason qc-danger">{t('bots.fixDataSourceFirst')}</span>}
-                <div className="qc-action-group">
-                  <button className="neu-btn qc-icon-btn" onClick={() => openEditModal(bot)} title={t('bots.settings')} aria-label={t('bots.settings')}>
+                {bot.data_source_error && <span className="qa-reason qa-danger">{t('bots.fixDataSourceFirst')}</span>}
+                <div className="qa-action-group">
+                  <button className="neu-btn qa-icon-btn" onClick={() => openEditModal(bot)} title={t('bots.settings')} aria-label={t('bots.settings')}>
                     <Settings size={16} />
                   </button>
                 </div>
               </div>
               {mockReplayNoticeByBot[bot.id] && (
-                <div className={`qc-replay-notice qc-replay-notice--${mockReplayNoticeByBot[bot.id].tone}`}>
+                <div className={`qa-replay-notice qa-replay-notice--${mockReplayNoticeByBot[bot.id].tone}`}>
                   {mockReplayNoticeByBot[bot.id].text}
                 </div>
               )}
@@ -1499,21 +1499,21 @@ const BotsPage = () => {
       </div>
 
       {isModalOpen && !panelBot && (
-        <div className="qc-modal-backdrop">
-          <div className="neu-card qc-modal">
-            <div className="qc-modal__header">
-              <h3 className="qc-modal__title">{t('bots.newBot')}</h3>
-              <button className="neu-btn qc-icon-btn" onClick={closeBotPanel} aria-label={t('common.close')}>
+        <div className="qa-modal-backdrop">
+          <div className="neu-card qa-modal">
+            <div className="qa-modal__header">
+              <h3 className="qa-modal__title">{t('bots.newBot')}</h3>
+              <button className="neu-btn qa-icon-btn" onClick={closeBotPanel} aria-label={t('common.close')}>
                 <X size={18} />
               </button>
             </div>
 
-            <div className="neu-content qc-form">
+            <div className="neu-content qa-form">
               {renderBotEditPanel()}
             </div>
 
-            <div className="qc-modal__footer">
-              <button className="neu-btn qc-btn-primary" onClick={saveBot} disabled={saving}>
+            <div className="qa-modal__footer">
+              <button className="neu-btn qa-btn-primary" onClick={saveBot} disabled={saving}>
                 <Save size={18} /> {saving ? t('common.saving') : t('common.save')}
               </button>
             </div>
@@ -1527,7 +1527,7 @@ const BotsPage = () => {
           subtitle={t('bots.panelSubtitle')}
           onClose={closeBotPanel}
         >
-          <div className="qc-log-tabs" role="tablist" aria-label={t('bots.sections')}>
+          <div className="qa-log-tabs" role="tablist" aria-label={t('bots.sections')}>
             <button className={`neu-btn ${panelTab === 'edit' ? 'active' : ''}`} onClick={() => switchPanelTab('edit')}>{t('bots.editBot')}</button>
             <button className={`neu-btn ${panelTab === 'trading' ? 'active' : ''}`} onClick={() => switchPanelTab('trading')}>{t('bots.trading')}</button>
             <button className={`neu-btn ${panelTab === 'strategy' ? 'active' : ''}`} onClick={() => switchPanelTab('strategy')}>{t('bots.currentStrategy')}</button>
@@ -1537,14 +1537,14 @@ const BotsPage = () => {
 
           {panelTab === 'edit' && (
             <>
-              <div className="neu-content qc-form">
+              <div className="neu-content qa-form">
                 {renderBotEditPanel()}
               </div>
-              <div className="qc-modal__footer">
-                <button className="neu-btn qc-danger" onClick={deleteEditingBot} disabled={saving}>
+              <div className="qa-modal__footer">
+                <button className="neu-btn qa-danger" onClick={deleteEditingBot} disabled={saving}>
                   <Trash2 size={18} /> {t('bots.deleteBot')}
                 </button>
-                <button className="neu-btn qc-btn-primary" onClick={saveBot} disabled={saving}>
+                <button className="neu-btn qa-btn-primary" onClick={saveBot} disabled={saving}>
                   <Save size={18} /> {saving ? t('common.saving') : editingBot?.status === 'RUNNING' ? t('bots.saveRestart') : t('common.save')}
                 </button>
               </div>
@@ -1554,11 +1554,11 @@ const BotsPage = () => {
           {panelTab === 'trading' && (
             <>
               {(panelBot.resolved_market_config?.provider || panelBot.market_config?.provider) === 'mock' && (
-                <div className="qc-action-group">
+                <div className="qa-action-group">
                   <label>
-                    <span className="qc-label">{t('bots.mockAdvanceBars')}</span>
+                    <span className="qa-label">{t('bots.mockAdvanceBars')}</span>
                     <input
-                      className="neu-input qc-field"
+                      className="neu-input qa-field"
                       type="number"
                       min="1"
                       max="500"
@@ -1567,7 +1567,7 @@ const BotsPage = () => {
                     />
                   </label>
                   <button
-                    className="neu-btn qc-text-btn"
+                    className="neu-btn qa-text-btn"
                     onClick={() => advanceMockMarket(panelBot)}
                     disabled={busyBotId === panelBot.id || panelBot.status !== 'RUNNING'}
                     title={t('bots.advanceMockTitle')}
@@ -1577,36 +1577,36 @@ const BotsPage = () => {
                 </div>
               )}
               {!selectedPerformance ? (
-                <div className="neu-card-inset qc-log-entry qc-muted">{t('bots.noLedger')}</div>
+                <div className="neu-card-inset qa-log-entry qa-muted">{t('bots.noLedger')}</div>
               ) : (
                 <>
-                  <div className="qc-performance-grid">
-                    <div className="neu-card-inset qc-metric">
-                      <strong className={selectedPerformance.summary.estimated_total_pnl_percent >= 0 ? 'qc-success' : 'qc-danger'}>
+                  <div className="qa-performance-grid">
+                    <div className="neu-card-inset qa-metric">
+                      <strong className={selectedPerformance.summary.estimated_total_pnl_percent >= 0 ? 'qa-success' : 'qa-danger'}>
                         {formatPct(selectedPerformance.summary.estimated_total_pnl_percent)}
                       </strong>
                       <span>{t('bots.estimatedTotalReturn')}</span>
                     </div>
-                    <div className="neu-card-inset qc-metric">
+                    <div className="neu-card-inset qa-metric">
                       <strong>{selectedPerformance.summary.total_trades}</strong>
                       <span>{t('bots.tradeCount')}</span>
                     </div>
-                    <div className="neu-card-inset qc-metric">
+                    <div className="neu-card-inset qa-metric">
                       <strong>{selectedPerformance.summary.open_trades}</strong>
                       <span>{t('bots.openPositions')}</span>
                     </div>
-                    <div className="neu-card-inset qc-metric">
+                    <div className="neu-card-inset qa-metric">
                       <strong>{formatPct(selectedPerformance.summary.realized_pnl_percent)}</strong>
                       <span>{t('bots.realizedReturn')}</span>
                     </div>
                   </div>
 
-                  <div className="neu-card-inset qc-chart-panel">
+                  <div className="neu-card-inset qa-chart-panel">
                     <MiniEquityChart curve={selectedPerformance.equity_curve} />
                   </div>
 
-                  <div className="qc-table-wrap">
-                    <table className="qc-trade-table">
+                  <div className="qa-table-wrap">
+                    <table className="qa-trade-table">
                       <thead>
                         <tr>
                           <th>{t('common.time')}</th>
@@ -1621,15 +1621,15 @@ const BotsPage = () => {
                       <tbody>
                         {selectedPerformance.trades.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="qc-muted">{t('bots.noTrades')}</td>
+                            <td colSpan={7} className="qa-muted">{t('bots.noTrades')}</td>
                           </tr>
                         ) : selectedPerformance.trades.map(trade => (
                           <tr key={trade.id}>
-                            <td className="qc-muted">{trade.created_at}</td>
+                            <td className="qa-muted">{trade.created_at}</td>
                             <td>{trade.symbol}</td>
                             <td>{trade.direction}</td>
                             <td>{trade.entry_price ?? '-'}</td>
-                            <td className={(trade.estimated_pnl_percent ?? 0) >= 0 ? 'qc-success' : 'qc-danger'}>
+                            <td className={(trade.estimated_pnl_percent ?? 0) >= 0 ? 'qa-success' : 'qa-danger'}>
                               {formatPct(trade.estimated_pnl_percent)}
                             </td>
                             <td>{trade.result}</td>
@@ -1646,7 +1646,7 @@ const BotsPage = () => {
 
           {panelTab === 'strategy' && (
             <>
-              <div className="neu-card-inset qc-backtest-controls">
+              <div className="neu-card-inset qa-backtest-controls">
                 <label>
                   <span>{t('bots.timeframe')}</span>
                   <select
@@ -1691,7 +1691,7 @@ const BotsPage = () => {
                     onChange={event => setBacktestForm(current => ({ ...current, limit: event.target.value }))}
                   />
                 </label>
-                <label className="qc-inline-check">
+                <label className="qa-inline-check">
                   <input
                     type="checkbox"
                     checked={backtestForm.walk_forward}
@@ -1712,9 +1712,9 @@ const BotsPage = () => {
 
           {panelTab === 'logs' && (
             <>
-              <div className="qc-log-tabs">
+              <div className="qa-log-tabs">
                 <button className={`neu-btn ${selectedLogTab === 'events' ? 'active' : ''}`} onClick={() => setSelectedLogTab('events')}>
-                  {t('bots.quantclawEvents')}
+                  {t('bots.quantagentEvents')}
                 </button>
                 <button className={`neu-btn ${selectedLogTab === 'sandbox' ? 'active' : ''}`} onClick={() => {
                   setSelectedLogTab('sandbox');
@@ -1730,20 +1730,20 @@ const BotsPage = () => {
                 </button>
               </div>
 
-              <div className="qc-terminal-log">
+              <div className="qa-terminal-log">
                 {selectedLogTab === 'events' && (
                   selectedEvents.length === 0 ? (
-                    <pre className="qc-terminal-block">$ tail -f bot_event_logs&#10;# {t('bots.noEvents')}</pre>
+                    <pre className="qa-terminal-block">$ tail -f bot_event_logs&#10;# {t('bots.noEvents')}</pre>
                   ) : selectedEvents.map(event => (
-                    <pre key={event.id} className="qc-terminal-block">{terminalEvent(event)}</pre>
+                    <pre key={event.id} className="qa-terminal-block">{terminalEvent(event)}</pre>
                   ))
                 )}
 
                 {selectedLogTab === 'sandbox' && (
                   !selectedSandboxLogs ? (
-                    <pre className="qc-terminal-block">$ docker logs qc-bot-{panelBot.id}&#10;# {t('bots.readingSandbox')}</pre>
+                    <pre className="qa-terminal-block">$ docker logs qa-bot-{panelBot.id}&#10;# {t('bots.readingSandbox')}</pre>
                   ) : selectedSandboxLogs.sandbox.logs.length === 0 ? (
-                    <pre className="qc-terminal-block">
+                    <pre className="qa-terminal-block">
                       {[
                         `$ docker logs ${selectedSandboxLogs.sandbox.container_name} --tail 80`,
                         selectedSandboxLogs.fetch_failed ? '# log_fetch_failed=true' : '',
@@ -1752,7 +1752,7 @@ const BotsPage = () => {
                       ].filter(Boolean).join('\n')}
                     </pre>
                   ) : (
-                    <pre className="qc-terminal-block">
+                    <pre className="qa-terminal-block">
                       {[
                         `$ docker logs ${selectedSandboxLogs.sandbox.container_name} --tail 80`,
                         `# status=${selectedSandboxLogs.sandbox.status}`,
@@ -1765,9 +1765,9 @@ const BotsPage = () => {
 
                 {selectedLogTab === 'openclaw' && (
                   !selectedOpenClawLogs ? (
-                    <pre className="qc-terminal-block">$ tail -f openclaw/sessions/*.jsonl&#10;# {t('bots.readingOpenclaw')}</pre>
+                    <pre className="qa-terminal-block">$ tail -f openclaw/sessions/*.jsonl&#10;# {t('bots.readingOpenclaw')}</pre>
                   ) : selectedOpenClawLogs.openclaw.transcripts.length === 0 ? (
-                    <pre className="qc-terminal-block">
+                    <pre className="qa-terminal-block">
                       {[
                         `$ ls ${selectedOpenClawLogs.openclaw.state_dir}/sessions`,
                         selectedOpenClawLogs.fetch_failed ? '# log_fetch_failed=true' : '',
@@ -1776,7 +1776,7 @@ const BotsPage = () => {
                       ].filter(Boolean).join('\n')}
                     </pre>
                   ) : selectedOpenClawLogs.openclaw.transcripts.map(transcript => (
-                    <pre key={transcript.file} className="qc-terminal-block">
+                    <pre key={transcript.file} className="qa-terminal-block">
                       {[
                         `$ tail -n ${transcript.records.length} ${transcript.file}`,
                         `# updated_at=${transcript.updated_at || '-'}`,
@@ -1791,17 +1791,17 @@ const BotsPage = () => {
 
           {panelTab === 'workspace' && (
             <>
-              <div className="qc-action-group">
-                <button className="neu-btn qc-text-btn" onClick={() => refreshWorkspaceStatus(panelBot.id, { forceRefresh: true })}>
+              <div className="qa-action-group">
+                <button className="neu-btn qa-text-btn" onClick={() => refreshWorkspaceStatus(panelBot.id, { forceRefresh: true })}>
                   <RefreshCw size={16} /> {t('bots.refresh')}
                 </button>
-                <button className="neu-btn qc-text-btn" onClick={() => syncWorkspaceDocs(panelBot)} disabled={busyBotId === panelBot.id}>
+                <button className="neu-btn qa-text-btn" onClick={() => syncWorkspaceDocs(panelBot)} disabled={busyBotId === panelBot.id}>
                   <RefreshCw size={16} /> {t('bots.sync')}
                 </button>
               </div>
-              <p className="qc-muted">{selectedWorkspaceStatus?.state_dir || t('bots.workspaceNotSynced')}</p>
-              <div className="qc-table-wrap">
-                <table className="qc-table">
+              <p className="qa-muted">{selectedWorkspaceStatus?.state_dir || t('bots.workspaceNotSynced')}</p>
+              <div className="qa-table-wrap">
+                <table className="qa-table">
                   <thead>
                     <tr>
                       <th>{t('bots.document')}</th>
@@ -1815,7 +1815,7 @@ const BotsPage = () => {
                     {(selectedWorkspaceStatus?.documents || []).map(doc => (
                       <tr key={doc.file_name}>
                         <td>{doc.file_name}</td>
-                        <td>{doc.owner === 'quantclaw' ? t('bots.quantclawControlled') : t('bots.openclawControlled')}</td>
+                        <td>{doc.owner === 'quantagent' ? t('bots.quantagentControlled') : t('bots.openclawControlled')}</td>
                         <td>{doc.writable ? t('common.yes') : t('common.no')}</td>
                         <td>{doc.exists ? t('bots.generated') : t('bots.missing')}</td>
                         <td>{doc.updated_at || '-'}</td>
@@ -1823,7 +1823,7 @@ const BotsPage = () => {
                     ))}
                     {!selectedWorkspaceStatus?.documents?.length && (
                       <tr>
-                        <td colSpan={5} className="qc-muted">{t('bots.noWorkspaceDocs')}</td>
+                        <td colSpan={5} className="qa-muted">{t('bots.noWorkspaceDocs')}</td>
                       </tr>
                     )}
                   </tbody>

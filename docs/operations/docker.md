@@ -19,10 +19,10 @@
 Bot sandbox 镜像：
 
 ```powershell
-docker build -t quantclaw-sandbox:latest sandbox
+docker build -t quantagent-sandbox:latest sandbox
 ```
 
-策略 runner 默认也可使用 `quantclaw-sandbox:latest`。
+策略 runner 默认也可使用 `quantagent-sandbox:latest`。
 
 ## Docker Socket
 

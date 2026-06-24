@@ -1,22 +1,22 @@
 # AGENTS.md
 
-本文件用于帮助后续 AI Agent 或开发者快速理解 QuantClaw。内容来自当前仓库扫描、用户补充说明、`CLAUDE.md` 编码规范，以及 `neu-ui.css` 设计系统。仍不确定的内容用 `[请在此补充...]` 标记。
+本文件用于帮助后续 AI Agent 或开发者快速理解 QuantAgent。内容来自当前仓库扫描、用户补充说明、`CLAUDE.md` 编码规范，以及 `neu-ui.css` 设计系统。仍不确定的内容用 `[请在此补充...]` 标记。
 
 ## 项目概述
 
-QuantClaw 是一个仍在搭建中的个人自用 AI 量化操作系统。当前目标不是先做成通用商业产品，而是先服务作者自己的交易研究、模拟交易、策略观察和 AI 交易员实验。
+QuantAgent 是一个仍在搭建中的个人自用 AI 量化操作系统。当前目标不是先做成通用商业产品，而是先服务作者自己的交易研究、模拟交易、策略观察和 AI 交易员实验。
 
 核心隐喻：
 
-- QuantClaw 是“老大”：负责接收行情、新闻、策略上下文和交易员信号，执行风控，决定模拟或实盘执行，记录数据库，并把成交/亏损/复盘结果反馈给交易员。
-- OpenClaw 是寄居在 QuantClaw 之下的“交易员”：它不直接拥有最终交易执行权，只负责结合行情、新闻和策略产出买卖信号，并在收到结果后进行反思和记忆更新。
+- QuantAgent 是“老大”：负责接收行情、新闻、策略上下文和交易员信号，执行风控，决定模拟或实盘执行，记录数据库，并把成交/亏损/复盘结果反馈给交易员。
+- OpenClaw 是寄居在 QuantAgent 之下的“交易员”：它不直接拥有最终交易执行权，只负责结合行情、新闻和策略产出买卖信号，并在收到结果后进行反思和记忆更新。
 - 交易必须严格分为两种：模拟交易和实盘交易。二者的执行链路、数据库记录、UI 呈现、风险限制和权限边界都应清晰分离。
 
 当前状态：
 
 - 项目处于早期搭建阶段。
 - 目前还不能稳定跑通完整模拟交易。
-- 之前暂停的主要原因是 QuantClaw Bot 沙盒中 OpenClaw Skill 加载失败。该 Skill 原本用于容器内 OpenClaw 实例与 QuantClaw 平台通信，但这种通信方案是否是最终最佳方案仍未定。
+- 之前暂停的主要原因是 QuantAgent Bot 沙盒中 OpenClaw Skill 加载失败。该 Skill 原本用于容器内 OpenClaw 实例与 QuantAgent 平台通信，但这种通信方案是否是最终最佳方案仍未定。
 
 目标用户：
 
@@ -27,10 +27,10 @@ QuantClaw 是一个仍在搭建中的个人自用 AI 量化操作系统。当前
 
 1. 跑通基础运行链路：后端、前端、PostgreSQL、Redis、Docker Compose 能稳定启动。
 2. 解决 OpenClaw sandbox 通信阻塞：先明确通信协议，再决定 Skill 是否是主路径。
-3. 跑通模拟交易闭环：行情/新闻输入 -> OpenClaw 信号 -> QuantClaw 风控/模拟成交 -> 数据库记录 -> 结果反馈 -> OpenClaw 反思。
+3. 跑通模拟交易闭环：行情/新闻输入 -> OpenClaw 信号 -> QuantAgent 风控/模拟成交 -> 数据库记录 -> 结果反馈 -> OpenClaw 反思。
 4. 完善交易记录、复盘、风险控制和日志可观测性。
 5. 在模拟交易足够稳定后，再引入严格 gated 的实盘交易能力。
-6. 将 OpenClaw 的反思/记忆机制用于离线复盘和策略改进，但不得绕过 QuantClaw 的执行与风控。
+6. 将 OpenClaw 的反思/记忆机制用于离线复盘和策略改进，但不得绕过 QuantAgent 的执行与风控。
 
 商业化、多人用户、权限系统和部署规模化策略：
 
@@ -90,7 +90,7 @@ QuantClaw 是一个仍在搭建中的个人自用 AI 量化操作系统。当前
 ├── plugins/
 │   ├── builtin/                # 内置插件，例如 basic.py、news.py
 │   └── third_party/            # 第三方插件目录
-├── quantclaw/                  # Python 后端主包
+├── quantagent/                  # Python 后端主包
 │   ├── api/
 │   │   ├── core.py             # FastAPI app 创建、CORS、路由挂载、静态前端挂载
 │   │   ├── plugin.py           # 插件基类、插件 logger、配置模型基类
@@ -108,7 +108,7 @@ QuantClaw 是一个仍在搭建中的个人自用 AI 量化操作系统。当前
 │       ├── evolution/          # 预留演化服务目录
 │       ├── plugin/             # 插件扫描、加载、卸载、重载管理
 │       └── openclaw_bridge.py  # OpenClaw 桥接服务
-├── quantclaw_strategy/          # OpenClaw 可写策略文件使用的受控 Python SDK 与沙盒 runner
+├── quantagent_strategy/          # OpenClaw 可写策略文件使用的受控 Python SDK 与沙盒 runner
 ├── sandbox/                    # 隔离 Bot runner 镜像
 │   ├── Dockerfile
 │   ├── requirements.txt
@@ -128,7 +128,7 @@ QuantClaw 是一个仍在搭建中的个人自用 AI 量化操作系统。当前
 ```powershell
 pip install -e .
 pip install -e ".[dev]"
-$env:QUANTCLAW_RELOAD = "true"
+$env:QUANTAGENT_RELOAD = "true"
 python run.py
 ```
 
@@ -175,10 +175,10 @@ docker compose up -d --build
 构建 Bot sandbox 镜像：
 
 ```powershell
-docker build -f sandbox/Dockerfile -t quantclaw-sandbox:latest .
+docker build -f sandbox/Dockerfile -t quantagent-sandbox:latest .
 ```
 
-后端 `quantclaw.core.bot_manager.BotManager` 会尝试启动名为 `quantclaw-sandbox:latest` 的 sandbox 镜像，并连接 `quantclaw_default` Docker 网络。
+后端 `quantagent.core.bot_manager.BotManager` 会尝试启动名为 `quantagent-sandbox:latest` 的 sandbox 镜像，并连接 `quantagent_default` Docker 网络。
 
 ### 数据库迁移
 
@@ -186,7 +186,7 @@ docker build -f sandbox/Dockerfile -t quantclaw-sandbox:latest .
 
 ```toml
 [tool.aerich]
-tortoise_orm = "quantclaw.core.tortoise_config.TORTOISE_ORM"
+tortoise_orm = "quantagent.core.tortoise_config.TORTOISE_ORM"
 location = "./migrations"
 src_folder = "./."
 ```
@@ -203,8 +203,8 @@ src_folder = "./."
 生产/准生产建议：
 
 - 当前 `run.py` 中 `register_tortoise(..., generate_schemas=True)` 适合早期开发自动建表；生产环境应改为使用迁移，并关闭自动 schema 生成，避免启动时意外改表。
-- Docker/服务器运行必须保持 `QUANTCLAW_RELOAD=false`。Bot 策略 artifact 和 transcript 会写入挂载数据目录；若开启 Uvicorn reload，这些正常运行文件会触发 engine 重启并造成 API 中断。
-- 每次修改 `quantclaw/models` 后，都应生成迁移并审查迁移文件。
+- Docker/服务器运行必须保持 `QUANTAGENT_RELOAD=false`。Bot 策略 artifact 和 transcript 会写入挂载数据目录；若开启 Uvicorn reload，这些正常运行文件会触发 engine 重启并造成 API 中断。
+- 每次修改 `quantagent/models` 后，都应生成迁移并审查迁移文件。
 - 执行生产迁移前先备份数据库。
 - 迁移应先于新版本应用启动。
 - 实盘交易相关表结构必须向后兼容，避免升级过程中丢失未结算订单、仓位或审计记录。
@@ -224,7 +224,7 @@ isort .
 
 新增 Python 测试约定：
 
-- 测试文件放在 `quantclaw/test/`，命名为 `test_*.py`。
+- 测试文件放在 `quantagent/test/`，命名为 `test_*.py`。
 - 测试函数命名为 `test_*`，优先使用普通 pytest 函数和 fixture，不新增 `unittest.TestCase` 风格测试。
 - 异步测试使用 pytest-asyncio，可直接写 `async def test_*`。
 - 需要 Docker、数据库、Redis、网络或第三方服务的测试标记为 `@pytest.mark.integration`；慢测试标记为 `@pytest.mark.slow`。
@@ -271,23 +271,23 @@ CI、覆盖率阈值和发布前检查：
 
 ## OpenClaw / AI 集成原则
 
-OpenClaw 在 QuantClaw 中的职责是“交易员”，不是“交易执行器”。所有真实或模拟订单必须先回到 QuantClaw，由 QuantClaw 决定是否执行、如何执行、如何记账、如何风控。
+OpenClaw 在 QuantAgent 中的职责是“交易员”，不是“交易执行器”。所有真实或模拟订单必须先回到 QuantAgent，由 QuantAgent 决定是否执行、如何执行、如何记账、如何风控。
 
 建议事件闭环：
 
-1. QuantClaw 收集行情、新闻、账户状态、策略约束和历史复盘。
-2. QuantClaw 将上下文投递给 OpenClaw。
+1. QuantAgent 收集行情、新闻、账户状态、策略约束和历史复盘。
+2. QuantAgent 将上下文投递给 OpenClaw。
 3. OpenClaw 产出结构化交易信号，例如 `BUY`、`SELL`、`HOLD`、仓位建议、置信度、理由和风险说明。
-4. QuantClaw 校验交易模式、风控、交易所适配器、模拟账户或实盘账户状态。
-5. QuantClaw 执行模拟成交或实盘委托。
-6. QuantClaw 将信号、执行结果、成交信息、失败原因和风控拦截原因写入数据库。
-7. QuantClaw 将结果反馈给 OpenClaw。
-8. 如果交易亏损或信号被风控拦截，QuantClaw 要求 OpenClaw 反思原因，反思内容也应落库，并作为以后交易上下文的一部分。
+4. QuantAgent 校验交易模式、风控、交易所适配器、模拟账户或实盘账户状态。
+5. QuantAgent 执行模拟成交或实盘委托。
+6. QuantAgent 将信号、执行结果、成交信息、失败原因和风控拦截原因写入数据库。
+7. QuantAgent 将结果反馈给 OpenClaw。
+8. 如果交易亏损或信号被风控拦截，QuantAgent 要求 OpenClaw 反思原因，反思内容也应落库，并作为以后交易上下文的一部分。
 
 建议优先定义稳定的平台通信协议，而不是把关键通信完全绑定到 OpenClaw Skill 加载机制上：
 
-- 可以继续尝试 OpenClaw Skill，让它作为交易员的“手”和“工具”调用 QuantClaw。
-- 但 QuantClaw 与 sandbox 的核心通信建议保持为明确协议，例如 Redis Stream/List、HTTP API、WebSocket 或 gRPC。
+- 可以继续尝试 OpenClaw Skill，让它作为交易员的“手”和“工具”调用 QuantAgent。
+- 但 QuantAgent 与 sandbox 的核心通信建议保持为明确协议，例如 Redis Stream/List、HTTP API、WebSocket 或 gRPC。
 - Skill 适合做 OpenClaw 内部的可用能力声明和工具调用入口；平台级可靠通信应由 sandbox runner 或 bridge 层兜底。
 - 当前 Skill 加载失败是核心阻塞点，后续排查时应记录 OpenClaw 版本、Skill 目录、依赖、环境变量、加载日志和容器内路径。
 
@@ -295,14 +295,14 @@ OpenClaw 版本策略：
 
 - OpenClaw 更新频繁，不建议每次上游更新都立即重建交易镜像。
 - 为 sandbox 镜像固定 OpenClaw 版本，并记录已验证版本。
-- 在 `openclaw_bridge` 或 sandbox runner 中做兼容层，减少上游 CLI/API 改动对 QuantClaw 主流程的冲击。
+- 在 `openclaw_bridge` 或 sandbox runner 中做兼容层，减少上游 CLI/API 改动对 QuantAgent 主流程的冲击。
 - 升级 OpenClaw 时先在模拟交易环境验证，不直接进入实盘链路。
 
 关于 Dreaming / 梦境机制：
 
 - Dreaming 更适合做离线记忆巩固、复盘摘要和行为模式提取，不适合直接参与实时下单。
 - 可以把它用于夜间或盘后任务：整理亏损交易、归纳重复错误、提炼可审查的策略改进建议。
-- Dreaming 产出的内容应进入“候选记忆/候选规则/复盘摘要”，由 QuantClaw 审查后再影响交易上下文。
+- Dreaming 产出的内容应进入“候选记忆/候选规则/复盘摘要”，由 QuantAgent 审查后再影响交易上下文。
 - 实盘交易中不要让 Dreaming 的后台输出直接修改风险参数、仓位限制或实时交易决策。
 - 如果 Dreaming 引入额外 cron、后台任务或记忆文件，应确保它不会在交易高峰时抢占资源，也不会污染可审计交易日志。
 
@@ -310,7 +310,7 @@ AI 模型与 Key 管理最新约定：
 
 - `OpenClaw 全局` 页面只负责运行时开关、OpenClaw CLI 命令和 Agent ID，不再维护模型池、API Key 或在线模型拉取。
 - 最新约定：OpenClaw 是否启用是 Bot 级配置，不是全局配置。`OpenClaw Runtime Defaults` 只保留 CLI 命令和默认 Agent ID；每个 Bot 的启用状态写入自己的 `data/bots/{bot_id}.json`。
-- QuantClaw 本体全局配置快照写入 `data/quantclaw.json`。Bot 的运行配置、市场源、风险参数和模型组绑定写入 `data/bots/{bot_id}.json`，数据库仍保存可查询的主实体字段。
+- QuantAgent 本体全局配置快照写入 `data/quantagent.json`。Bot 的运行配置、市场源、风险参数和模型组绑定写入 `data/bots/{bot_id}.json`，数据库仍保存可查询的主实体字段。
 - 所有模型供应商、API Key、模型列表和模型组都集中到 `AI 模型管理`。
 - `AI 模型管理 / 供应商` 用于维护厂商名称、Base URL 和描述。常见供应商应提供下拉预设，例如 Google Gemini、OpenAI/GPT、Anthropic、DeepSeek、OpenRouter、Qwen，以及自定义第三方。
 - `AI 模型管理 / Key 管理` 用于填写或更新各供应商 Key，也允许新增第三方供应商加 Key。Key 必须加密存储，API 只返回脱敏值。
@@ -321,8 +321,8 @@ AI 模型与 Key 管理最新约定：
 
 策略编写与上下文最新约定：
 
-- 新策略主路径为 OpenClaw 写入的 Python artifact；策略必须使用 `quantclaw_strategy` SDK，并由独立策略沙盒校验和回测。
-- QuantClaw 必须在请求 OpenClaw 编写或修订策略前注入 SDK contract 和可执行 EMA/MACD 示例，不能让模型猜测 SDK 字段或接口。
+- 新策略主路径为 OpenClaw 写入的 Python artifact；策略必须使用 `quantagent_strategy` SDK，并由独立策略沙盒校验和回测。
+- QuantAgent 必须在请求 OpenClaw 编写或修订策略前注入 SDK contract 和可执行 EMA/MACD 示例，不能让模型猜测 SDK 字段或接口。
 - `StrategyMeta` 支持 `tags` 和 `parameters` 这类安全结构化元数据；未在 contract 中声明的字段必须校验失败。
 - Bot 策略上下文必须明确拆分 `market_context`、`news_context`、`account_context`、`strategy_context` 和 `risk_context`。
 - OpenClaw 可用的研究能力只包括读取行情、读取新闻、读取模拟账户、校验策略和请求回测；不得拥有直接下单或改写风控的工具。
@@ -340,12 +340,12 @@ AI 模型与 Key 管理最新约定：
 
 ## 策略文件与指标库约定
 
-新策略主路径是 QuantClaw Python 策略文件，不再让 OpenClaw 只用自然语言或 Markdown 声称“已经更新策略”。
+新策略主路径是 QuantAgent Python 策略文件，不再让 OpenClaw 只用自然语言或 Markdown 声称“已经更新策略”。
 
 - OpenClaw 必须在 Bot state 目录写出真实 `.py` 文件，例如 `data/openclaw/bots/{bot_id}/strategies/{request_id}/strategy.py`。
-- 策略文件必须使用 `quantclaw_strategy` SDK，定义 `STRATEGY = StrategyMeta(...)` 和 `generate_signal(ctx) -> Signal`。
-- 指标库默认使用 `pandas-ta-classic`，通过 `ctx.ta` 或 `quantclaw_strategy.ta` 调用，例如 EMA、MACD、RSI、ATR、Bollinger。
-- QuantClaw 读取策略文件后先做 AST 禁止项校验，再在独立 Python 子进程策略 runner 中回测，不在 engine 主进程直接执行用户策略。
+- 策略文件必须使用 `quantagent_strategy` SDK，定义 `STRATEGY = StrategyMeta(...)` 和 `generate_signal(ctx) -> Signal`。
+- 指标库默认使用 `pandas-ta-classic`，通过 `ctx.ta` 或 `quantagent_strategy.ta` 调用，例如 EMA、MACD、RSI、ATR、Bollinger。
+- QuantAgent 读取策略文件后先做 AST 禁止项校验，再在独立 Python 子进程策略 runner 中回测，不在 engine 主进程直接执行用户策略。
 - 禁止策略文件访问网络、读写任意文件、执行系统命令、动态导入或直接下单。
 - 旧 JSON DSL 策略仅保留兼容；新策略生成、修订和回测应优先走 Python 策略文件。
 - 默认策略周期为 `1h`，项目定位偏中长线策略研究，不追求 tick 级高频推理。
@@ -360,9 +360,9 @@ AI 模型与 Key 管理最新约定：
 - Mock 运行行情是可持续追加的数据流：初始窗口用于回测和指标预热，到达尾部后应依据场景与 seed 继续确定性生成 K 线并落库，不能因为初始 5000 根耗尽而停止 Bot 验证。
 - 持续 Mock 运行时策略计算只需保留有界滚动窗口；历史追加 K 线保存在 `market_candles` 中供图表、审计与按时间段回测读取，避免进程内存随 replay 时长增长。
 - Mock replay 推进行情必须走正常工作流：`mock_market_advanced -> strategy_market_triggered -> tick_enqueued -> analysis -> signal -> trade_created -> paper_ledger_entry -> pnl_updated`。不要直接写交易结果。
-- Bot 日志必须能看到 QuantClaw 事件、sandbox Docker 日志和 OpenClaw transcript。若 Bot “看似运行但无结果”，优先检查这些事件是否完整出现。
-- Bot 日志必须区分三层：QuantClaw 数据库事件、sandbox 容器 stdout/stderr、OpenClaw transcript/session。只看 `bot_event_logs` 不足以判断 OpenClaw 是否真的思考或回复。
-- `/api/bots/{bot_id}/runtime-logs` 是当前 runtime 可观测性入口，返回 `docker logs qc-bot-{bot_id}` 摘要和 `/data/openclaw/bots/{bot_id}/sessions/*.jsonl` transcript 摘要。若 transcript 为空，应优先判断 Bot 是否真正触发 OpenClaw 会话，而不是只判断前端展示问题。
+- Bot 日志必须能看到 QuantAgent 事件、sandbox Docker 日志和 OpenClaw transcript。若 Bot “看似运行但无结果”，优先检查这些事件是否完整出现。
+- Bot 日志必须区分三层：QuantAgent 数据库事件、sandbox 容器 stdout/stderr、OpenClaw transcript/session。只看 `bot_event_logs` 不足以判断 OpenClaw 是否真的思考或回复。
+- `/api/bots/{bot_id}/runtime-logs` 是当前 runtime 可观测性入口，返回 `docker logs qa-bot-{bot_id}` 摘要和 `/data/openclaw/bots/{bot_id}/sessions/*.jsonl` transcript 摘要。若 transcript 为空，应优先判断 Bot 是否真正触发 OpenClaw 会话，而不是只判断前端展示问题。
 
 ## 交易模式边界
 
@@ -378,7 +378,7 @@ AI 模型与 Key 管理最新约定：
 
 - 必须经过交易所适配器、凭据校验、风险限制和审计记录。
 - 默认应要求更严格的配置确认，例如测试网、最大杠杆、最大仓位、最大日亏损和紧急停止。
-- OpenClaw 只能提交信号，不能绕过 QuantClaw 直接下单。
+- OpenClaw 只能提交信号，不能绕过 QuantAgent 直接下单。
 - UI 必须与模拟交易明显区分，避免误操作。
 - 所有实盘信号、风控拦截、委托、成交、撤单、异常和反馈都必须落库。
 
@@ -389,12 +389,12 @@ AI 模型与 Key 管理最新约定：
 ## 后端架构要点
 
 - `run.py` 创建 FastAPI app，注册 Tortoise ORM，并在启动时加载插件。
-- `quantclaw/api/core.py` 挂载 `/api/plugins`、`/api/sys`、`/api/bots`、`/api/adapters`、`/api/sys/config`。
+- `quantagent/api/core.py` 挂载 `/api/plugins`、`/api/sys`、`/api/bots`、`/api/adapters`、`/api/sys/config`。
 - 如果存在 `frontend/dist`，后端会挂载前端静态资源，并对非 `/api` 路径返回 `index.html`。
 - 插件系统扫描 `plugins/builtin` 和 `plugins/third_party`，要求模块导出 `plugin` 实例。
 - 系统日志通过 `/api/sys/ws/logs` WebSocket 推送给前端。
 - 交易所适配器使用 `ccxt.async_support` 动态实例化交易所并测试鉴权。
-- Bot 管理目前存在两个方向：`quantclaw/core/bot_manager.py` 使用 Docker sandbox；`quantclaw/services/bot/manager.py` 是异步 Bot wrapper/manager 草稿。后续需要统一主路径。
+- Bot 管理目前存在两个方向：`quantagent/core/bot_manager.py` 使用 Docker sandbox；`quantagent/services/bot/manager.py` 是异步 Bot wrapper/manager 草稿。后续需要统一主路径。
 
 ## 前端架构与 UI 规范
 
@@ -481,7 +481,7 @@ AI 模型与 Key 管理最新约定：
 部署安全边界：
 
 - 部署工作必须串行；不要让多个子 Agent 同时操作同一台服务器、同一目录或同一 Docker Compose 项目。
-- 默认服务器上下文为 `root@43.165.64.62:/root/QuantClaw`；如果用户或环境上下文给出不同目标，先以最新目标为准。
+- 默认服务器上下文为 `root@43.165.64.62:/root/QuantAgent`；如果用户或环境上下文给出不同目标，先以最新目标为准。
 - 不要运行 `docker system prune`、`docker image prune`、`docker builder prune`、全局清理、递归删除或 `rsync --delete`，除非用户明确要求并确认风险。
 - 不要修改数据库数据、清空 Bot、改交易配置或调整系统服务自启，除非当前任务明确要求。
 - 如果远端 Docker、CPU、磁盘或网络状态异常，部署子 Agent 应先停止部署并回报证据，不要用清理或重启来掩盖问题。
@@ -491,7 +491,7 @@ AI 模型与 Key 管理最新约定：
 
 - 不要把真实 `.env`、API Key、交易所密钥或 OpenClaw 凭据提交到仓库。
 - 修改交易相关逻辑时，优先确认 `FORCE_PAPER_TRADE`、杠杆限制、测试网配置和交易模式边界。
-- 修改 Docker Bot sandbox 时，同时检查 `sandbox/Dockerfile`、`sandbox/runner.py` 和 `quantclaw/core/bot_manager.py`。
+- 修改 Docker Bot sandbox 时，同时检查 `sandbox/Dockerfile`、`sandbox/runner.py` 和 `quantagent/core/bot_manager.py`。
 - 修改 OpenClaw 通信时，同时检查 Skill、sandbox runner、Redis/HTTP 协议和数据库记录。
 - 修改前端 API 调用时，同时检查后端路由前缀，避免 `/api` 路径不一致。
 - 修改数据库模型后，应同步考虑 Aerich 迁移。
@@ -509,8 +509,8 @@ AI 模型与 Key 管理最新约定：
 3. 涉及真实交易、密钥、Bot sandbox、Docker socket 或外部模型调用时，先确认安全假设。
 4. 如果需要运行前端开发服务器，请注意当前缺少 Vite `/api` proxy。
 5. 如果需要运行集成场景，请先确认 PostgreSQL、Redis、Docker daemon、sandbox 镜像和 `.env` 是否准备好。
-6. 遇到 OpenClaw 版本差异时，先隔离到 bridge/sandbox 层，不要让上游变化扩散到 QuantClaw 核心域模型。
-7. 交易员 OpenClaw 可以学习和反思，但最终执行权始终属于 QuantClaw。
+6. 遇到 OpenClaw 版本差异时，先隔离到 bridge/sandbox 层，不要让上游变化扩散到 QuantAgent 核心域模型。
+7. 交易员 OpenClaw 可以学习和反思，但最终执行权始终属于 QuantAgent。
 
 项目长期维护规则：
 

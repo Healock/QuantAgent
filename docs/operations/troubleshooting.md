@@ -5,8 +5,8 @@
 检查：
 
 - Docker daemon 是否可用。
-- `quantclaw-sandbox:latest` 是否存在。
-- `quantclaw_default` 网络是否存在。
+- `quantagent-sandbox:latest` 是否存在。
+- `quantagent_default` 网络是否存在。
 - engine 是否能访问 Docker socket。
 
 ## 没有行情触发
@@ -17,7 +17,7 @@
 - 是否有 active simulation strategy。
 - data source 是否 enabled。
 - mock cursor 是否推进。
-- market data service 是否被 `QUANTCLAW_MARKET_DATA_ENABLED=false` 禁用。
+- market data service 是否被 `QUANTAGENT_MARKET_DATA_ENABLED=false` 禁用。
 
 ## Python 策略失败
 

@@ -1,14 +1,14 @@
 import { defineConfig } from 'vitepress'
 
 export default defineConfig({
-  title: 'QuantClaw Docs',
-  description: 'QuantClaw AI 量化操作系统文档',
+  title: 'QuantAgent Docs',
+  description: 'QuantAgent AI 量化操作系统文档',
   lang: 'zh-CN',
   cleanUrls: true,
   lastUpdated: false,
   themeConfig: {
     logo: undefined,
-    siteTitle: 'QuantClaw 文档',
+    siteTitle: 'QuantAgent 文档',
     nav: [
       { text: '指南', link: '/guide/overview' },
       { text: '用户手册', link: '/user/dashboard' },

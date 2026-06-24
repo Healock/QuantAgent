@@ -72,7 +72,7 @@ export function createAppTheme(mode: ThemeMode, preset: ThemePreset, palette: Th
             border: `1px solid ${isNeumorphism ? (isDark ? 'rgba(219, 228, 242, 0.1)' : 'rgba(36, 48, 71, 0.08)') : divider}`,
             boxShadow: isNeumorphism
               ? 'var(--neu-shadow)'
-              : 'var(--qc-panel-shadow)',
+              : 'var(--qa-panel-shadow)',
             backdropFilter: isNeumorphism ? undefined : 'blur(18px)',
           },
         },
@@ -91,7 +91,7 @@ export function createAppTheme(mode: ThemeMode, preset: ThemePreset, palette: Th
       MuiDrawer: {
         styleOverrides: {
           paper: {
-            background: isNeumorphism ? (isDark ? alpha(panel, 0.92) : alpha(panel, 0.86)) : 'var(--qc-sidebar-bg)',
+            background: isNeumorphism ? (isDark ? alpha(panel, 0.92) : alpha(panel, 0.86)) : 'var(--qa-sidebar-bg)',
             backdropFilter: 'blur(18px)',
             borderRight: `1px solid ${isNeumorphism ? alpha(colors.brand, isDark ? 0.16 : 0.1) : 'rgba(255, 255, 255, 0.08)'}`,
           },

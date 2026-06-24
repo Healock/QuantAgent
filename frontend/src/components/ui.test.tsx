@@ -12,7 +12,7 @@ describe('shared UI components', () => {
   it('renders feedback with an explicit severity', () => {
     renderWithI18n(<FeedbackBanner tone="danger">数据加载失败</FeedbackBanner>);
 
-    expect(screen.getByRole('alert')).toHaveClass('qc-feedback--danger');
+    expect(screen.getByRole('alert')).toHaveClass('qa-feedback--danger');
   });
 
   it('closes a modal from its close control', async () => {
@@ -40,12 +40,12 @@ describe('shared UI components', () => {
       </>,
     );
 
-    expect(screen.getByText('+4.20%')).toHaveClass('qc-success');
-    expect(screen.getByRole('button', { name: 'Stop live trade' })).toHaveClass('qc-btn-danger');
+    expect(screen.getByText('+4.20%')).toHaveClass('qa-success');
+    expect(screen.getByRole('button', { name: 'Stop live trade' })).toHaveClass('qa-btn-danger');
     expect(screen.getByRole('cell', { name: 'ETH_USDT' })).toBeInTheDocument();
 
     rerender(<EmptyState>No result</EmptyState>);
-    expect(screen.getByText('No result')).toHaveClass('qc-empty');
+    expect(screen.getByText('No result')).toHaveClass('qa-empty');
   });
 
   it('keeps secrets concealed until explicitly revealed', async () => {
@@ -66,8 +66,8 @@ describe('shared UI components', () => {
     );
 
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
-    expect(screen.getByRole('alert')).toHaveClass('qc-feedback--danger');
-    expect(screen.getByText('No rows')).toHaveClass('qc-empty');
+    expect(screen.getByRole('alert')).toHaveClass('qa-feedback--danger');
+    expect(screen.getByText('No rows')).toHaveClass('qa-empty');
   });
 
   it('renders shared primitives through MUI component classes', () => {

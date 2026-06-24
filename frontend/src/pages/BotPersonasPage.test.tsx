@@ -39,9 +39,9 @@ describe('BotPersonasPage', () => {
 
     expect(await screen.findByText('Pragmatic')).toBeInTheDocument();
     expect(screen.getByText('Base trader persona')).toBeInTheDocument();
-    expect(document.querySelector('.qc-persona-page')).toBeTruthy();
-    expect(document.querySelector('.qc-base-persona-card')).toBeTruthy();
-    expect(document.querySelector('.qc-persona-editor-layout')).toBeTruthy();
+    expect(document.querySelector('.qa-persona-page')).toBeTruthy();
+    expect(document.querySelector('.qa-base-persona-card')).toBeTruthy();
+    expect(document.querySelector('.qa-persona-editor-layout')).toBeTruthy();
     expect(screen.queryByLabelText('Bot')).not.toBeInTheDocument();
     expect(screen.queryByText(/OpenClaw Workspace/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sync/i })).not.toBeInTheDocument();

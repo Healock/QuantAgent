@@ -13,7 +13,7 @@ RUN pip3 install --break-system-packages --no-cache-dir -r requirements.txt && \
     npm install -g openclaw@latest
 
 COPY sandbox/runner.py .
-COPY quantclaw_strategy ./quantclaw_strategy
+COPY quantagent_strategy ./quantagent_strategy
 
 RUN chown -R claw_sandbox:claw_sandbox /sandbox
 USER claw_sandbox

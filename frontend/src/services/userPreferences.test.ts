@@ -10,7 +10,7 @@ import {
 } from './userPreferences';
 
 describe('market overlay preferences', () => {
-  it('shows every QuantClaw overlay when no preference has been saved', () => {
+  it('shows every QuantAgent overlay when no preference has been saved', () => {
     expect(loadMarketOverlayPreferences()).toEqual(DEFAULT_MARKET_OVERLAY_PREFERENCES);
     expect(loadMarketOverlayPreferences()).toEqual({
       signals: true,

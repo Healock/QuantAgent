@@ -114,8 +114,8 @@ export function TradingChart({
   }, [candles, markers, displayTimezone, initialBars, theme]);
 
   return (
-    <div className="qc-chart-frame">
-      <div ref={containerRef} className="qc-lightweight-chart" aria-label={t('tradingChart.aria')} />
+    <div className="qa-chart-frame">
+      <div ref={containerRef} className="qa-lightweight-chart" aria-label={t('tradingChart.aria')} />
     </div>
   );
 }

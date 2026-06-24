@@ -1,6 +1,6 @@
 # 策略 SDK
 
-`quantclaw_strategy` 是 Python 策略执行包，用于校验、回测和实时信号生成。
+`quantagent_strategy` 是 Python 策略执行包，用于校验、回测和实时信号生成。
 
 ## 组成
 
@@ -10,10 +10,10 @@
 
 ## 执行方式
 
-`quantclaw/services/python_strategy_runtime.py` 支持：
+`quantagent/services/python_strategy_runtime.py` 支持：
 
-- 本地执行：`QUANTCLAW_STRATEGY_ALLOW_LOCAL=true`。
-- 容器执行：默认使用 `QUANTCLAW_STRATEGY_IMAGE`，缺省为 `quantclaw-sandbox:latest`。
+- 本地执行：`QUANTAGENT_STRATEGY_ALLOW_LOCAL=true`。
+- 容器执行：默认使用 `QUANTAGENT_STRATEGY_IMAGE`，缺省为 `quantagent-sandbox:latest`。
 
 容器执行限制：
 

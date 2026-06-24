@@ -53,7 +53,7 @@ describe('AppShell', () => {
 
     await user.selectOptions(screen.getAllByLabelText('界面语言')[0], 'en-US');
 
-    expect(localStorage.getItem('quantclaw.locale')).toBe('en-US');
+    expect(localStorage.getItem('quantagent.locale')).toBe('en-US');
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();
   });
 });

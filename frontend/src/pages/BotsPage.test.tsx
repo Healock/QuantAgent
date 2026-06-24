@@ -59,7 +59,7 @@ function mockApi() {
       return {
         bot_id: 'bot-1',
         state_dir: '/app/data/openclaw/bots/bot-1',
-        documents: [{ file_name: 'AGENTS.md', owner: 'quantclaw', writable: false, exists: true, updated_at: null, summary: 'Contract' }],
+        documents: [{ file_name: 'AGENTS.md', owner: 'quantagent', writable: false, exists: true, updated_at: null, summary: 'Contract' }],
       } as any;
     }
     if (url === '/api/bots/bot-1/events') return [] as any;

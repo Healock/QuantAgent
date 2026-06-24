@@ -1,14 +1,14 @@
-name: quantclaw
+name: quantagent
 
 services:
   db:
     image: postgres:15-alpine
-    container_name: quantclaw-postgres
+    container_name: quantagent-postgres
     restart: always
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-quantclaw}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quantclaw_secret}
-      POSTGRES_DB: ${POSTGRES_DB:-quantclaw_db}
+      POSTGRES_USER: ${POSTGRES_USER:-quantagent}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quantagent_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-quantagent_db}
     ports:
       - "127.0.0.1:7532:5432"
     volumes:
@@ -16,7 +16,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: quantclaw-redis
+    container_name: quantagent-redis
     restart: always
     ports:
       - "127.0.0.1:7379:6379"
@@ -27,7 +27,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: quantclaw-engine
+    container_name: quantagent-engine
     restart: always
     depends_on:
       - db
@@ -37,19 +37,19 @@ services:
     ports:
       - "0.0.0.0:7800:7800"
     environment:
-      - DATABASE_URL=postgres://${POSTGRES_USER:-quantclaw}:${POSTGRES_PASSWORD:-quantclaw_secret}@db:5432/${POSTGRES_DB:-quantclaw_db}
+      - DATABASE_URL=postgres://${POSTGRES_USER:-quantagent}:${POSTGRES_PASSWORD:-quantagent_secret}@db:5432/${POSTGRES_DB:-quantagent_db}
       - REDIS_URL=redis://redis:6379/0
       - JWT_SECRET=${JWT_SECRET:-your_super_secret_key}
-      - QUANTCLAW_HOST_ROOT=${QUANTCLAW_HOST_ROOT:-/root/QuantClaw}
-      - QUANTCLAW_MARKET_EXCHANGE=${QUANTCLAW_MARKET_EXCHANGE:-okx}
-      - QUANTCLAW_MARKET_TIMEFRAME=${QUANTCLAW_MARKET_TIMEFRAME:-1m}
-      - QUANTCLAW_MARKET_POLL_SECONDS=${QUANTCLAW_MARKET_POLL_SECONDS:-20}
-      - QUANTCLAW_RELOAD=false
+      - QUANTAGENT_HOST_ROOT=${QUANTAGENT_HOST_ROOT:-/root/QuantAgent}
+      - QUANTAGENT_MARKET_EXCHANGE=${QUANTAGENT_MARKET_EXCHANGE:-okx}
+      - QUANTAGENT_MARKET_TIMEFRAME=${QUANTAGENT_MARKET_TIMEFRAME:-1m}
+      - QUANTAGENT_MARKET_POLL_SECONDS=${QUANTAGENT_MARKET_POLL_SECONDS:-20}
+      - QUANTAGENT_RELOAD=false
     volumes:
       - ./.env:/app/.env
       - ./plugins:/app/plugins
-      - ./quantclaw:/app/quantclaw
-      - ./quantclaw_strategy:/app/quantclaw_strategy
+      - ./quantagent:/app/quantagent
+      - ./quantagent_strategy:/app/quantagent_strategy
       - ./run.py:/app/run.py
       - ./data:/app/data
       - /var/run/docker.sock:/var/run/docker.sock
@@ -58,7 +58,7 @@ services:
     build:
       context: ./docs
       dockerfile: Dockerfile
-    container_name: quantclaw-docs
+    container_name: quantagent-docs
     restart: always
     ports:
       - "0.0.0.0:7891:80"

@@ -43,7 +43,7 @@ describe('LogsPage', () => {
 
   it('renders a dense log console with summary and level badges', async () => {
     vi.mocked(apiGet).mockResolvedValue([
-      { time: '2026-05-28 06:10:00', level: 'INFO', module: 'quantclaw.engine', msg: 'Engine started.' },
+      { time: '2026-05-28 06:10:00', level: 'INFO', module: 'quantagent.engine', msg: 'Engine started.' },
       { time: '2026-05-28 06:10:01', level: 'ERROR', module: 'news', msg: 'News source failed.', traceback: 'Traceback line' },
     ] as any);
 
@@ -51,9 +51,9 @@ describe('LogsPage', () => {
 
     expect(await screen.findByText('Engine started.')).toBeInTheDocument();
     expect(screen.getByText('News source failed.')).toBeInTheDocument();
-    expect(document.querySelector('.qc-logs-summary')).toBeTruthy();
-    expect(document.querySelector('.qc-log-console')).toBeTruthy();
-    expect(document.querySelector('.qc-log-row--error')).toBeTruthy();
+    expect(document.querySelector('.qa-logs-summary')).toBeTruthy();
+    expect(document.querySelector('.qa-log-console')).toBeTruthy();
+    expect(document.querySelector('.qa-log-row--error')).toBeTruthy();
     expect(screen.getAllByText('ERROR').length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -105,53 +105,53 @@ export default function AdaptersPage() {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<Key size={24} />}
         title={t('adapters.title')}
         subtitle={t('adapters.subtitle')}
-        actions={<button className="neu-btn qc-btn-primary" onClick={() => setIsModalOpen(true)}><Plus size={18} /> {t('adapters.create')}</button>}
+        actions={<button className="neu-btn qa-btn-primary" onClick={() => setIsModalOpen(true)}><Plus size={18} /> {t('adapters.create')}</button>}
       />
       {message && <FeedbackBanner tone={message.tone}>{message.text}</FeedbackBanner>}
       {adapters.length === 0 ? <EmptyState>{t('adapters.empty')}</EmptyState> : (
-        <div className="qc-card-grid">
+        <div className="qa-card-grid">
           {adapters.map(adapter => (
-            <article key={adapter.id} className="neu-card qc-resource-card">
-              <div className="qc-resource-card__head">
+            <article key={adapter.id} className="neu-card qa-resource-card">
+              <div className="qa-resource-card__head">
                 <h3><ShieldCheck size={20} />{adapter.name}</h3>
                 <StatusBadge tone={adapter.eligible_for_live ? 'success' : adapter.is_testnet ? 'warning' : 'info'}>
                   {adapter.eligible_for_live ? 'LIVE ELIGIBLE' : adapter.is_testnet ? 'TESTNET' : 'LOCKED'}
                 </StatusBadge>
               </div>
-              <div className="qc-resource-card__meta">
+              <div className="qa-resource-card__meta">
                 <div>{adapter.exchange_code.toUpperCase()} / Key {adapter.api_key} / Secret {adapter.api_secret}</div>
                 <div>{t('adapters.perpetual')} {adapter.supports_perpetual ? t('common.yes') : t('common.no')} / {t('adapters.isolated')} {adapter.supports_isolated_margin ? t('common.yes') : t('common.no')} / {t('adapters.protective')} {adapter.supports_protective_orders ? t('common.yes') : t('common.no')}</div>
                 <div>{t('adapters.testnetVerification')}: {adapter.testnet_verified_at || t('adapters.pending')}</div>
               </div>
-              <div className="qc-resource-card__actions qc-adapter-actions">
-                <button className="neu-btn qc-text-btn" disabled={busyId === adapter.id} onClick={() => testConnection(adapter.id)}>
+              <div className="qa-resource-card__actions qa-adapter-actions">
+                <button className="neu-btn qa-text-btn" disabled={busyId === adapter.id} onClick={() => testConnection(adapter.id)}>
                   {busyId === adapter.id ? <Activity className="spin" size={16} /> : <Link size={16} />} {t('adapters.capabilityTest')}
                 </button>
                 {!adapter.is_testnet && (
-                  <div className="qc-adapter-actions__testnet">
+                  <div className="qa-adapter-actions__testnet">
                     <select className="neu-input" value={testnetSelection[adapter.id] || ''} onChange={event => setTestnetSelection(current => ({ ...current, [adapter.id]: event.target.value }))}>
                       <option value="">{t('adapters.selectTestnet')}</option>
                       {adapters.filter(candidate => candidate.is_testnet && candidate.exchange_code === adapter.exchange_code).map(candidate => (
                         <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
                       ))}
                     </select>
-                    <button className="neu-btn qc-text-btn" disabled={busyId === adapter.id} onClick={() => recordTestnetCycle(adapter)}>{t('adapters.recordTestnet')}</button>
+                    <button className="neu-btn qa-text-btn" disabled={busyId === adapter.id} onClick={() => recordTestnetCycle(adapter)}>{t('adapters.recordTestnet')}</button>
                   </div>
                 )}
-                <button className="neu-btn qc-text-btn qc-danger qc-adapter-actions__danger" aria-label={t('adapters.deleteNamed', { name: adapter.name })} onClick={() => deleteAdapter(adapter.id)}><Trash2 size={16} /> {t('common.delete')}</button>
+                <button className="neu-btn qa-text-btn qa-danger qa-adapter-actions__danger" aria-label={t('adapters.deleteNamed', { name: adapter.name })} onClick={() => deleteAdapter(adapter.id)}><Trash2 size={16} /> {t('common.delete')}</button>
               </div>
             </article>
           ))}
         </div>
       )}
       {isModalOpen && (
-        <Modal title={t('adapters.modalTitle')} subtitle={t('adapters.modalSubtitle')} onClose={() => setIsModalOpen(false)} footer={<button className="neu-btn qc-btn-primary" onClick={saveAdapter}>{t('adapters.saveEncrypted')}</button>}>
-          <div className="qc-form">
+        <Modal title={t('adapters.modalTitle')} subtitle={t('adapters.modalSubtitle')} onClose={() => setIsModalOpen(false)} footer={<button className="neu-btn qa-btn-primary" onClick={saveAdapter}>{t('adapters.saveEncrypted')}</button>}>
+          <div className="qa-form">
             <FormField label={t('adapters.alias')}><input className="neu-input" value={formData.name} onChange={event => setFormData({ ...formData, name: event.target.value })} /></FormField>
             <FormField label={t('adapters.exchange')}>
               <select className="neu-input" value={formData.exchange_code} onChange={event => setFormData({ ...formData, exchange_code: event.target.value })}>
@@ -161,7 +161,7 @@ export default function AdaptersPage() {
             <FormField label="API Key"><input type="password" className="neu-input" value={formData.api_key} onChange={event => setFormData({ ...formData, api_key: event.target.value })} /></FormField>
             <FormField label="API Secret"><input type="password" className="neu-input" value={formData.api_secret} onChange={event => setFormData({ ...formData, api_secret: event.target.value })} /></FormField>
             <FormField label={t('adapters.passphraseOptional')}><input type="password" className="neu-input" value={formData.passphrase} onChange={event => setFormData({ ...formData, passphrase: event.target.value })} /></FormField>
-            <label className="qc-inline-check qc-warning"><input type="checkbox" checked={formData.is_testnet} onChange={event => setFormData({ ...formData, is_testnet: event.target.checked })} />{t('adapters.isTestnet')}</label>
+            <label className="qa-inline-check qa-warning"><input type="checkbox" checked={formData.is_testnet} onChange={event => setFormData({ ...formData, is_testnet: event.target.checked })} />{t('adapters.isTestnet')}</label>
           </div>
         </Modal>
       )}

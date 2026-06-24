@@ -14,7 +14,7 @@ type I18nContextValue = {
   t: (key: string, params?: TranslationParams) => string;
 };
 
-export const LOCALE_STORAGE_KEY = 'quantclaw.locale';
+export const LOCALE_STORAGE_KEY = 'quantagent.locale';
 const DEFAULT_LOCALE: SupportedLocale = 'zh-CN';
 const I18nContext = createContext<I18nContextValue | null>(null);
 
@@ -141,7 +141,7 @@ export function LanguageSwitcher({ className = '' }: { className?: string }) {
   const { locale, localeOptions, setLocale, t } = useI18n();
 
   return (
-    <label className={`qc-language-switcher ${className}`.trim()}>
+    <label className={`qa-language-switcher ${className}`.trim()}>
       <span>{t('language.label')}</span>
       <select
         className="neu-input"

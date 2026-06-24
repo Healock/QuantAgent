@@ -2,7 +2,7 @@
 
 ## ORM
 
-项目使用 Tortoise ORM，配置位于 `quantclaw/core/tortoise_config.py`。
+项目使用 Tortoise ORM，配置位于 `quantagent/core/tortoise_config.py`。
 
 ## 主要模型
 

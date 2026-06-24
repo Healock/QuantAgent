@@ -97,7 +97,7 @@ describe('ConversationPage', () => {
               id: 'msg-1',
               event_type: 'bot_context_prepared',
               role: 'system',
-              text: 'QuantClaw prepared evidence for this request.',
+              text: 'QuantAgent prepared evidence for this request.',
               created_at: '2026-05-26T18:09:14Z',
               payload: {
                 evidence_summary: {
@@ -165,7 +165,7 @@ describe('ConversationPage', () => {
               id: 'msg-context',
               event_type: 'bot_context_prepared',
               role: 'system',
-              text: 'QuantClaw prepared evidence for this request.',
+              text: 'QuantAgent prepared evidence for this request.',
               created_at: '2026-05-26T21:15:21Z',
               payload: {
                 evidence_summary: {

@@ -1,15 +1,15 @@
 import httpx
 from pydantic import Field
 
-from quantclaw.api.plugin import ConfigBase, QuantClawPlugin
+from quantagent.api.plugin import ConfigBase, QuantAgentPlugin
 
 
-plugin = QuantClawPlugin(
+plugin = QuantAgentPlugin(
     name="News Context",
     module_name="news",
     description="Provides configurable real or deterministic mock news inputs for Bot research context.",
     version="1.1.0",
-    author="QuantClaw Core",
+    author="QuantAgent Core",
     is_builtin=True,
 )
 

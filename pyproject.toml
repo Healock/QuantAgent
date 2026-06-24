@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "quantclaw"
+name = "quantagent"
 version = "0.1.0"
 description = "An AI Quant Operating System powered by OpenClaw"
 authors = [
@@ -46,13 +46,13 @@ dev = [
 ]
 
 [tool.aerich]
-tortoise_orm = "quantclaw.core.tortoise_config.TORTOISE_ORM"
+tortoise_orm = "quantagent.core.tortoise_config.TORTOISE_ORM"
 location = "./migrations"
 src_folder = "./."
 
 [tool.pytest.ini_options]
 minversion = "8.0"
-testpaths = ["quantclaw/test"]
+testpaths = ["quantagent/test"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
@@ -75,4 +75,4 @@ profile = "black"
 line_length = 120
 
 [tool.setuptools.packages.find]
-include = ["quantclaw*", "quantclaw_strategy*"]
+include = ["quantagent*", "quantagent_strategy*"]

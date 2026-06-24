@@ -72,18 +72,18 @@ export default function UserPreferencesPage() {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<Eye size={24} />}
         title={t('preferences.title')}
         subtitle={t('preferences.subtitle')}
       />
       {saved && <FeedbackBanner tone="success">{t('preferences.saved')}</FeedbackBanner>}
-      <section className="neu-card qc-preferences-panel">
-        <h3 className="qc-section-title">{t('preferences.marketDefaults')}</h3>
-        <p className="qc-muted">{t('preferences.marketDefaultsHelp')}</p>
-        <div className="qc-form-grid">
-          <label className="qc-field">
+      <section className="neu-card qa-preferences-panel">
+        <h3 className="qa-section-title">{t('preferences.marketDefaults')}</h3>
+        <p className="qa-muted">{t('preferences.marketDefaultsHelp')}</p>
+        <div className="qa-form-grid">
+          <label className="qa-field">
             <span>{t('preferences.defaultDataSource')}</span>
             <select
               aria-label={t('preferences.defaultDataSource')}
@@ -102,7 +102,7 @@ export default function UserPreferencesPage() {
               ))}
             </select>
           </label>
-          <label className="qc-field">
+          <label className="qa-field">
             <span>{t('preferences.defaultSymbol')}</span>
             <select
               aria-label={t('preferences.defaultSymbol')}
@@ -116,7 +116,7 @@ export default function UserPreferencesPage() {
               {symbols.map(item => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
-          <label className="qc-field">
+          <label className="qa-field">
             <span>{t('preferences.defaultTimeframe')}</span>
             <select
               aria-label={t('preferences.defaultTimeframe')}
@@ -130,7 +130,7 @@ export default function UserPreferencesPage() {
               {timeframes.map(item => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
-          <label className="qc-field">
+          <label className="qa-field">
             <span>{t('preferences.displayTimezone')}</span>
             <select
               aria-label={t('preferences.displayTimezone')}
@@ -147,25 +147,25 @@ export default function UserPreferencesPage() {
           <LanguageSwitcher />
         </div>
       </section>
-      <section className="neu-card qc-preferences-panel">
-        <h3 className="qc-section-title">{t('preferences.chartLayers')}</h3>
-        <p className="qc-muted">{t('preferences.chartLayersHelp')}</p>
-        <div className="qc-preference-checks">
-          <label className="qc-preference-row">
+      <section className="neu-card qa-preferences-panel">
+        <h3 className="qa-section-title">{t('preferences.chartLayers')}</h3>
+        <p className="qa-muted">{t('preferences.chartLayersHelp')}</p>
+        <div className="qa-preference-checks">
+          <label className="qa-preference-row">
             <input aria-label={t('preferences.showSignals')} type="checkbox" checked={overlays.signals} onChange={event => updateOverlay('signals', event.target.checked)} />
             <span><strong>{t('preferences.defaultShowSignals')}</strong><small>{t('preferences.defaultShowSignalsHelp')}</small></span>
           </label>
-          <label className="qc-preference-row">
+          <label className="qa-preference-row">
             <input aria-label={t('preferences.showTrades')} type="checkbox" checked={overlays.trades} onChange={event => updateOverlay('trades', event.target.checked)} />
             <span><strong>{t('preferences.defaultShowTrades')}</strong><small>{t('preferences.defaultShowTradesHelp')}</small></span>
           </label>
-          <label className="qc-preference-row">
+          <label className="qa-preference-row">
             <input aria-label={t('preferences.showProtectiveOrders')} type="checkbox" checked={overlays.protectiveOrders} onChange={event => updateOverlay('protectiveOrders', event.target.checked)} />
             <span><strong>{t('preferences.defaultShowProtectiveOrders')}</strong><small>{t('preferences.defaultShowProtectiveOrdersHelp')}</small></span>
           </label>
         </div>
-        <div className="qc-action-group">
-          <button type="button" className="neu-btn qc-btn-primary" onClick={savePreferences}><Save size={16} /> {t('common.savePreferences')}</button>
+        <div className="qa-action-group">
+          <button type="button" className="neu-btn qa-btn-primary" onClick={savePreferences}><Save size={16} /> {t('common.savePreferences')}</button>
           <button type="button" className="neu-btn" onClick={resetPreferences}><RotateCcw size={16} /> {t('common.reset')}</button>
         </div>
       </section>

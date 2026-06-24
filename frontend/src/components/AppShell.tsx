@@ -76,7 +76,7 @@ function ShellLink({ link, onNavigate }: { link: ShellLinkConfig; onNavigate: ()
       to={link.to}
       end={link.to === '/' || link.to === '/bots'}
       onClick={onNavigate}
-      className="qc-nav-link"
+      className="qa-nav-link"
       sx={{
         borderRadius: 2.2,
         minHeight: 44,
@@ -91,7 +91,7 @@ function ShellLink({ link, onNavigate }: { link: ShellLinkConfig; onNavigate: ()
       <ListItemIcon sx={{ minWidth: 34, color: 'inherit' }}>
         <Icon fontSize="small" />
       </ListItemIcon>
-      <ListItemText primary={<span className="qc-nav-text">{t(link.labelKey)}</span>} />
+      <ListItemText primary={<span className="qa-nav-text">{t(link.labelKey)}</span>} />
     </ListItemButton>
   );
 }
@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const exact = allLinks.find(link => link.to === location.pathname);
     if (exact) return t(exact.labelKey);
     if (location.pathname.startsWith('/strategies/')) return t('nav.strategies');
-    return 'QuantClaw';
+    return 'QuantAgent';
   }, [location.pathname, t]);
 
   const closeTabletNav = () => {
@@ -126,46 +126,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const drawerContent = (
-    <Box className="qc-sidebar-content">
-      <Box className="qc-brand">
-        <strong>QuantClaw</strong>
+    <Box className="qa-sidebar-content">
+      <Box className="qa-brand">
+        <strong>QuantAgent</strong>
         <span>AI TRADING OS</span>
       </Box>
-      <List className="qc-nav-scroll">
+      <List className="qa-nav-scroll">
         {primaryLinks.slice(0, 3).map(link => <ShellLink key={link.to} link={link} onNavigate={closeTabletNav} />)}
         <ListItemButton
-          className={`qc-nav-link qc-nav-group ${botActive ? 'active' : ''}`}
+          className={`qa-nav-link qa-nav-group ${botActive ? 'active' : ''}`}
           onClick={() => setBotOpen(open => !open)}
           sx={{ borderRadius: 2.2 }}
         >
           <ListItemIcon sx={{ minWidth: 34, color: 'inherit' }}><SmartToy fontSize="small" /></ListItemIcon>
-          <ListItemText primary={<span className="qc-nav-text">{t('nav.botManagement')}</span>} />
+          <ListItemText primary={<span className="qa-nav-text">{t('nav.botManagement')}</span>} />
           {botOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
         </ListItemButton>
         {botOpen && (
-          <List className="qc-nav-submenu">
+          <List className="qa-nav-submenu">
             {botLinks.map(link => <ShellLink key={link.to} link={link} onNavigate={closeTabletNav} />)}
           </List>
         )}
         {primaryLinks.slice(3).map(link => <ShellLink key={link.to} link={link} onNavigate={closeTabletNav} />)}
         <ListItemButton
-          className={`qc-nav-link qc-nav-group ${configActive ? 'active' : ''}`}
+          className={`qa-nav-link qa-nav-group ${configActive ? 'active' : ''}`}
           onClick={() => setConfigOpen(open => !open)}
           sx={{ borderRadius: 2.2 }}
         >
           <ListItemIcon sx={{ minWidth: 34, color: 'inherit' }}><Settings fontSize="small" /></ListItemIcon>
-          <ListItemText primary={<span className="qc-nav-text">{t('nav.systemConfig')}</span>} />
+          <ListItemText primary={<span className="qa-nav-text">{t('nav.systemConfig')}</span>} />
           {configOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
         </ListItemButton>
         {configOpen && (
-          <List className="qc-nav-submenu">
+          <List className="qa-nav-submenu">
             {configLinks.map(link => <ShellLink key={link.to} link={link} onNavigate={closeTabletNav} />)}
           </List>
         )}
         <ShellLink link={{ to: '/profile', labelKey: 'nav.profile', icon: Person }} onNavigate={closeTabletNav} />
       </List>
       <Divider />
-      <Box className="qc-sidebar-footer">
+      <Box className="qa-sidebar-footer">
         <LanguageSwitcher />
         <ThemeToggle />
       </Box>
@@ -173,20 +173,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <Box className="qc-shell">
+    <Box className="qa-shell">
       <AppBar
         position="fixed"
         color="transparent"
         elevation={0}
-        className="qc-topbar"
+        className="qa-topbar"
         sx={{
           backdropFilter: 'blur(16px)',
           borderBottom: '1px solid',
           borderColor: 'divider',
-          background: 'var(--qc-topbar-bg)',
+          background: 'var(--qa-topbar-bg)',
           backgroundImage: 'none',
-          color: 'var(--qc-topbar-text)',
-          boxShadow: 'var(--qc-soft-shadow)',
+          color: 'var(--qa-topbar-text)',
+          boxShadow: 'var(--qa-soft-shadow)',
         }}
       >
         <Toolbar>
@@ -199,8 +199,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             {navOpen && isTablet ? <Close /> : <Menu />}
           </IconButton>
-          <Box className="qc-brand qc-brand--mobile">
-            <strong>QuantClaw</strong>
+          <Box className="qa-brand qa-brand--mobile">
+            <strong>QuantAgent</strong>
             <span>{currentTitle}</span>
           </Box>
           <Box sx={{ flexGrow: 1 }} />
@@ -213,7 +213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Palette />
           </IconButton>
-          <LanguageSwitcher className="qc-language-switcher--topbar" />
+          <LanguageSwitcher className="qa-language-switcher--topbar" />
           <ThemeToggle />
         </Toolbar>
       </AppBar>
@@ -222,7 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         component="nav"
         aria-label={t('nav.main')}
         data-open={String(navOpen)}
-        className="MuiDrawer-root qc-sidebar"
+        className="MuiDrawer-root qa-sidebar"
         sx={{
           width: drawerWidth,
         }}
@@ -230,7 +230,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {drawerContent}
       </Paper>
 
-      <Box component="main" className="qc-workspace">
+      <Box component="main" className="qa-workspace">
         <Toolbar />
         {children}
       </Box>

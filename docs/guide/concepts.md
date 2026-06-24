@@ -2,14 +2,14 @@
 
 ## Bot
 
-Bot 是 QuantClaw 中的交易员实例。它包含系统提示词、交易模式、允许交易的 symbols、风险配置、市场数据配置、新闻配置和实盘门禁状态。
+Bot 是 QuantAgent 中的交易员实例。它包含系统提示词、交易模式、允许交易的 symbols、风险配置、市场数据配置、新闻配置和实盘门禁状态。
 
 ## Strategy
 
 策略有两类来源：
 
 - JSON DSL 模板策略，主要用于早期 MVP。
-- Python 策略源码，经过 `quantclaw_strategy.runner` 校验、回测和信号执行。
+- Python 策略源码，经过 `quantagent_strategy.runner` 校验、回测和信号执行。
 
 策略支持版本、恢复、克隆、归档和 backtest matrix。
 

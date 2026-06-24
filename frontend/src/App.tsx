@@ -26,7 +26,7 @@ const DataSourcesPage = lazy(() => import('./pages/DataSourcesPage'));
 const PageFallback = () => {
   const { t } = useI18n();
   return (
-    <div className="neu-card qc-loading-panel">
+    <div className="neu-card qa-loading-panel">
       {t('app.loadingPage')}
     </div>
   );
@@ -34,7 +34,7 @@ const PageFallback = () => {
 
 const NotFound = () => {
   const { t } = useI18n();
-  return <div className="neu-card qc-empty">{t('app.notFound')}</div>;
+  return <div className="neu-card qa-empty">{t('app.notFound')}</div>;
 };
 
 const App = () => {

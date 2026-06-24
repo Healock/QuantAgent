@@ -84,7 +84,7 @@ const MarketConfigPage = () => {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<Settings size={24} />}
         title={t('marketConfig.title')}
@@ -94,7 +94,7 @@ const MarketConfigPage = () => {
           <button className="neu-btn" onClick={() => reload(true)} disabled={loading}>
             <RefreshCw size={16} /> {t('common.reload')}
           </button>
-          <button className="neu-btn qc-primary-btn" onClick={saveConfigs} disabled={saving}>
+          <button className="neu-btn qa-primary-btn" onClick={saveConfigs} disabled={saving}>
             <Save size={16} /> {t('common.save')}
           </button>
           </>
@@ -103,24 +103,24 @@ const MarketConfigPage = () => {
 
       {message && <FeedbackBanner>{message}</FeedbackBanner>}
 
-      <div className="neu-card qc-config-panel">
+      <div className="neu-card qa-config-panel">
         {loading ? (
-          <div className="qc-empty">{t('marketConfig.loading')}</div>
+          <div className="qa-empty">{t('marketConfig.loading')}</div>
         ) : (
           configs.map(item => {
             const hidden = item.isSecret && !showSecrets[item.key];
             return (
-              <label key={item.key} className="qc-config-row">
+              <label key={item.key} className="qa-config-row">
                 <div>
                   <strong>{item.title}</strong>
                   <span>{item.key}</span>
                   <small>{item.desc}</small>
                 </div>
-                <div className="qc-config-input-wrap">
+                <div className="qa-config-input-wrap">
                   {renderInput(item, hidden)}
                   {item.isSecret && (
                     <button
-                      className="qc-icon-btn"
+                      className="qa-icon-btn"
                       type="button"
                       onClick={() => setShowSecrets(prev => ({ ...prev, [item.key]: !prev[item.key] }))}
                     >

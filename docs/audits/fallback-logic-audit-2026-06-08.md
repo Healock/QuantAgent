@@ -1,4 +1,4 @@
-# QuantClaw 兜底逻辑静态审计报告
+# QuantAgent 兜底逻辑静态审计报告
 
 日期：2026-06-08
 
@@ -44,7 +44,7 @@
 
 - F004：JSON DSL 不再把缺字段 candidate 补成默认 MACD 策略；旧 JSON DSL 回测和运行触发均显式标记 `legacy_mvp_macd_only`。
 - F006：live readiness 改为绑定 active strategy/version、Bot data source、execution profile、paper ledger/position evidence 和 testnet order-cycle evidence；单纯旧回测或 TradeLog 不再通过。
-- F007：生产环境默认关闭启动时 `generate_schemas` 和 runtime DDL；新增 `QUANTCLAW_RUNTIME_SCHEMA_COMPAT` / `QUANTCLAW_GENERATE_SCHEMAS` 显式兼容开关，并补 migration。
+- F007：生产环境默认关闭启动时 `generate_schemas` 和 runtime DDL；新增 `QUANTAGENT_RUNTIME_SCHEMA_COMPAT` / `QUANTAGENT_GENERATE_SCHEMAS` 显式兼容开关，并补 migration。
 - F009：数据不足时回测数据源返回 `data_unavailable`，不再默认生成 `synthetic_test_dataset`。
 - F010：新增 `BotPaperPosition` 最小仓位模型；paper trade 会更新仓位、均价、realized PnL 和 ledger；分析页读取不再创建账户。
 - F011：News profile/event 序列化暴露 real provider 未轮询状态和 event source type；mock profile 手工插入保留用户 payload，不再替换成固定 mock 新闻。
@@ -52,7 +52,7 @@
 - F013：sandbox image/network/host root/state dir mode 改为环境配置，目录权限默认收紧为 `0750`，启动失败返回结构化错误。
 - F014：配置 JSON 缺失仍返回默认值，但 JSON 损坏或权限错误会抛出 `ConfigFileReadError`；写配置保留 `.bak`。
 - F015：密钥加密改为 Fernet `v2`；生产环境强制要求 `ENCRYPTION_KEY`，并拒绝 plaintext legacy secret。
-- F016：CORS 改为 allowlist；配置 `QUANTCLAW_ADMIN_TOKEN` 后所有 `/api` 写操作需要管理员 token；agent code endpoint 增加独立管理员 token。
+- F016：CORS 改为 allowlist；配置 `QUANTAGENT_ADMIN_TOKEN` 后所有 `/api` 写操作需要管理员 token；agent code endpoint 增加独立管理员 token。
 - F017：模型自动 fallback 只接受已验证模型列表中的自动候选；不再猜 `gemini-3.5-flash`；内置默认组标记 `unverified_builtin`。
 - F018：未接主路径的 Bot manager 草稿改为 `DemoOpenClawAgent` 并标记 `EXPERIMENTAL_DEMO_MANAGER`。
 - F019：前端 `unwrapApiData()` 保留兼容，但开发模式会对缺少 `status` 的 data wrapper 报警。
@@ -64,15 +64,15 @@
 
 2026-06-09 云服务器测试部署已完成：
 
-- 部署目标：`root@43.165.64.62:/root/QuantClaw`。
-- 部署前备份：源码 `/root/QuantClaw.backup.20260609191645`；数据库 `/root/quantclaw_db.backup.20260609191645.sql`。
+- 部署目标：`root@43.165.64.62:/root/QuantAgent`。
+- 部署前备份：源码 `/root/QuantAgent.backup.20260609191645`；数据库 `/root/quantagent_db.backup.20260609191645.sql`。
 - 部署补强：`docker-compose.yml` 已让 engine 读取远程 `.env`；生产镜像已复制 `migrations/`，并将 `aerich` 纳入主依赖，避免迁移文件进不了镜像。
-- 远程测试部署环境：`.env` 显式设置 `QUANTCLAW_ENV=development`、`QUANTCLAW_GENERATE_SCHEMAS=false`、`QUANTCLAW_RUNTIME_SCHEMA_COMPAT=true`；本次未强行启用 `QUANTCLAW_ADMIN_TOKEN`，避免现有前端写操作被突然拦截。
+- 远程测试部署环境：`.env` 显式设置 `QUANTAGENT_ENV=development`、`QUANTAGENT_GENERATE_SCHEMAS=false`、`QUANTAGENT_RUNTIME_SCHEMA_COMPAT=true`；本次未强行启用 `QUANTAGENT_ADMIN_TOKEN`，避免现有前端写操作被突然拦截。
 - 远程构建：`docker compose build engine` 成功，前端 bundle 为 `assets/index-BUjzK2LI.js` 和 `assets/index-Dy3WH_M1.css`。
-- 远程启动：首次启动暴露 Tortoise `generate_schemas` 无法迁移旧表的顺序问题；关闭 `generate_schemas` 并启用 runtime compat DDL 后，`quantclaw-engine` 启动为 `healthy`。
+- 远程启动：首次启动暴露 Tortoise `generate_schemas` 无法迁移旧表的顺序问题；关闭 `generate_schemas` 并启用 runtime compat DDL 后，`quantagent-engine` 启动为 `healthy`。
 - 远程 schema：已确认 `bot_instances.paper_config`、`exchange_adapters.testnet_verification_evidence` 和 `bot_paper_positions` 表存在。
 - 远程 HTTP/API：`http://43.165.64.62:7800/` 返回 `200`；`/api/bots/` 返回 `status=success`，当前 2 个 Bot 均为 `RUNNING / SIMULATION` 且未暴露 `data_source_error`；两个 Bot 的 `paper_config` 均可见。
-- 远程日志：`docker logs --tail 220 quantclaw-engine 2>&1 | grep -Ei 'Traceback|UndefinedColumn|OperationalError|Application startup failed|ERROR'` 无输出。
+- 远程日志：`docker logs --tail 220 quantagent-engine 2>&1 | grep -Ei 'Traceback|UndefinedColumn|OperationalError|Application startup failed|ERROR'` 无输出。
 
 ## P0：必须优先修正
 
@@ -130,10 +130,10 @@
 
 位置：
 
-- `quantclaw/core/result_bridge.py:34`
-- `quantclaw/core/result_bridge.py:342`
-- `quantclaw/core/result_bridge.py:344`
-- `quantclaw/core/result_bridge.py:351`
+- `quantagent/core/result_bridge.py:34`
+- `quantagent/core/result_bridge.py:342`
+- `quantagent/core/result_bridge.py:344`
+- `quantagent/core/result_bridge.py:351`
 
 现象：`_record_strategy_artifact()` 优先读 artifact path；如果读取失败，但 payload 里有 `content` / `artifact_content` / `source_code`，系统会继续使用内联源码，并记录 `strategy_artifact_content_fallback_used`。
 
@@ -154,12 +154,12 @@
 
 位置：
 
-- `quantclaw/services/strategy_engine.py:158`
-- `quantclaw/services/strategy_engine.py:277`
-- `quantclaw/services/strategy_engine.py:781`
-- `quantclaw/services/strategy_engine.py:1097`
-- `quantclaw/services/market_data.py:224`
-- `quantclaw/services/market_data.py:492`
+- `quantagent/services/strategy_engine.py:158`
+- `quantagent/services/strategy_engine.py:277`
+- `quantagent/services/strategy_engine.py:781`
+- `quantagent/services/strategy_engine.py:1097`
+- `quantagent/services/market_data.py:224`
+- `quantagent/services/market_data.py:492`
 
 现象：旧 JSON DSL 路径会通过 `build_strategy_candidate()` / `coerce_strategy_candidate()` 填补成固定 MACD 策略；`execute_mvp_backtest()` 和 `evaluate_strategy_trigger()` 也没有真正解释任意 JSON 策略，只使用固定 MACD/EMA/RSI 条件。
 
@@ -181,13 +181,13 @@
 
 位置：
 
-- `quantclaw/api/routers/agent_tools.py:29`
-- `quantclaw/api/routers/agent_tools.py:56`
-- `quantclaw/services/agent_tools.py:1150`
-- `quantclaw/services/agent_tools.py:1290`
-- `quantclaw/services/agent_tools.py:1299`
-- `quantclaw/services/agent_tools.py:1503`
-- `quantclaw/services/agent_tools.py:1523`
+- `quantagent/api/routers/agent_tools.py:29`
+- `quantagent/api/routers/agent_tools.py:56`
+- `quantagent/services/agent_tools.py:1150`
+- `quantagent/services/agent_tools.py:1290`
+- `quantagent/services/agent_tools.py:1299`
+- `quantagent/services/agent_tools.py:1503`
+- `quantagent/services/agent_tools.py:1523`
 
 现象：`/api/agent-tools/run-code` 接受 `executor="subprocess"`，会在宿主机 Python 子进程执行代码。`classify_analysis_status()` 在没有结构化 `analysis_report` 的情况下，只要存在 tool calls，也可能标为 `PASSED`。
 
@@ -209,11 +209,11 @@
 
 位置：
 
-- `quantclaw/api/routers/bots.py:1312`
-- `quantclaw/api/routers/bots.py:1313`
-- `quantclaw/api/routers/bots.py:1318`
-- `quantclaw/api/routers/bots.py:1319`
-- `quantclaw/services/live_execution.py:6`
+- `quantagent/api/routers/bots.py:1312`
+- `quantagent/api/routers/bots.py:1313`
+- `quantagent/api/routers/bots.py:1318`
+- `quantagent/api/routers/bots.py:1319`
+- `quantagent/services/live_execution.py:6`
 
 现象：当前 live start 被锁住，这是安全兜底。但 readiness 中的 `passed_real_backtest` 是检查该 Bot 是否存在任意非 mock 的 PASSED backtest；`paper_verified` 只检查是否存在任意 TradeLog。
 
@@ -260,12 +260,12 @@
 
 位置：
 
-- `quantclaw/services/data_sources.py:91`
-- `quantclaw/services/data_sources.py:116`
-- `quantclaw/services/data_sources.py:119`
-- `quantclaw/services/data_sources.py:126`
-- `quantclaw/services/data_sources.py:130`
-- `quantclaw/services/data_sources.py:133`
+- `quantagent/services/data_sources.py:91`
+- `quantagent/services/data_sources.py:116`
+- `quantagent/services/data_sources.py:119`
+- `quantagent/services/data_sources.py:126`
+- `quantagent/services/data_sources.py:130`
+- `quantagent/services/data_sources.py:133`
 
 现象：Bot 指定的数据源不存在、禁用或与配置不匹配时，`resolve_bot_data_source()` 会回退到默认数据源。
 
@@ -281,8 +281,8 @@
 
 位置：
 
-- `quantclaw/services/strategy_engine.py:1006`
-- `quantclaw/services/strategy_engine.py:1075`
+- `quantagent/services/strategy_engine.py:1006`
+- `quantagent/services/strategy_engine.py:1075`
 
 现象：无法从 DB、mock、CCXT、tick events 等来源拿到足够数据后，`load_backtest_candles()` 返回 `synthetic_candles()` 和 `synthetic_test_dataset`。
 
@@ -298,13 +298,13 @@
 
 位置：
 
-- `quantclaw/services/paper_account.py:16`
-- `quantclaw/services/paper_account.py:52`
-- `quantclaw/services/paper_account.py:79`
-- `quantclaw/api/routers/analysis.py:29`
-- `quantclaw/api/routers/analysis.py:79`
-- `quantclaw/api/routers/bots.py:740`
-- `quantclaw/api/routers/bots.py:1313`
+- `quantagent/services/paper_account.py:16`
+- `quantagent/services/paper_account.py:52`
+- `quantagent/services/paper_account.py:79`
+- `quantagent/api/routers/analysis.py:29`
+- `quantagent/api/routers/analysis.py:79`
+- `quantagent/api/routers/bots.py:740`
+- `quantagent/api/routers/bots.py:1313`
 
 现象：读取分析页会创建默认 10,000 USDT paper account；SELL 直接增加现金，没有完整持仓、均价、空仓/多仓、未实现盈亏、手续费和滑点模型；`max_drawdown` 写死为 `0.0`。
 
@@ -322,10 +322,10 @@
 
 - `plugins/builtin/news.py:18`
 - `plugins/builtin/news.py:41`
-- `quantclaw/api/routers/news.py:83`
-- `quantclaw/api/routers/news.py:87`
-- `quantclaw/services/news_context.py:53`
-- `quantclaw/services/news_context.py:100`
+- `quantagent/api/routers/news.py:83`
+- `quantagent/api/routers/news.py:87`
+- `quantagent/services/news_context.py:53`
+- `quantagent/services/news_context.py:100`
 
 现象：News 插件声明支持 real/mock，但 real provider 只有配置和 API 插入路径；mock profile 下插入事件会调用 `release_mock_news()` 生成固定 mock 新闻，而不是保存用户 payload 的 headline/source。
 
@@ -353,19 +353,19 @@
 建议修复：
 
 - 重命名为 `demo_get_account_balance` / `demo_place_market_order`，或移动到 `examples`。
-- 如果保留为平台能力，必须接入 QuantClaw order intent API 和 audit log。
+- 如果保留为平台能力，必须接入 QuantAgent order intent API 和 audit log。
 
 ### F013 - Bot sandbox 启动依赖硬编码 image/network，并放宽目录权限到 777
 
 位置：
 
-- `quantclaw/core/bot_manager.py:56`
-- `quantclaw/core/bot_manager.py:58`
-- `quantclaw/core/bot_manager.py:63`
-- `quantclaw/core/bot_manager.py:68`
-- `quantclaw/core/bot_manager.py:76`
+- `quantagent/core/bot_manager.py:56`
+- `quantagent/core/bot_manager.py:58`
+- `quantagent/core/bot_manager.py:63`
+- `quantagent/core/bot_manager.py:68`
+- `quantagent/core/bot_manager.py:76`
 
-现象：BotManager 使用 `quantclaw-sandbox:latest`、`quantclaw_default`、`QUANTCLAW_HOST_ROOT` 或 `os.getcwd()`，并对 container state dir 执行 `chmod 0o777`。
+现象：BotManager 使用 `quantagent-sandbox:latest`、`quantagent_default`、`QUANTAGENT_HOST_ROOT` 或 `os.getcwd()`，并对 container state dir 执行 `chmod 0o777`。
 
 漏洞：Compose project name、部署目录、镜像 tag 一变就失败；777 权限也不适合作为长期方案。
 
@@ -379,8 +379,8 @@
 
 位置：
 
-- `quantclaw/services/config_files.py:39`
-- `quantclaw/services/config_files.py:46`
+- `quantagent/services/config_files.py:39`
+- `quantagent/services/config_files.py:46`
 
 现象：`read_json_file()` 对所有异常返回 default。
 
@@ -396,12 +396,12 @@
 
 位置：
 
-- `quantclaw/services/secret_box.py:10`
-- `quantclaw/services/secret_box.py:24`
-- `quantclaw/services/secret_box.py:34`
-- `quantclaw/services/secret_box.py:37`
+- `quantagent/services/secret_box.py:10`
+- `quantagent/services/secret_box.py:24`
+- `quantagent/services/secret_box.py:34`
+- `quantagent/services/secret_box.py:37`
 
-现象：密钥加密基于 HMAC 派生 XOR stream；master key 来自 `ENCRYPTION_KEY`、`JWT_SECRET`，否则是 `"quantclaw-dev-secret"`。旧 plaintext 值会原样解密返回。
+现象：密钥加密基于 HMAC 派生 XOR stream；master key 来自 `ENCRYPTION_KEY`、`JWT_SECRET`，否则是 `"quantagent-dev-secret"`。旧 plaintext 值会原样解密返回。
 
 漏洞：自定义加密不如标准 AEAD；生产若缺少 ENCRYPTION_KEY/JWT_SECRET，等于用公开默认 key。plaintext legacy 兼容也可能让密钥长期明文存在。
 
@@ -415,9 +415,9 @@
 
 位置：
 
-- `quantclaw/api/core.py:35`
-- `quantclaw/api/core.py:36`
-- `quantclaw/api/routers/agent_tools.py:56`
+- `quantagent/api/core.py:35`
+- `quantagent/api/core.py:36`
+- `quantagent/api/routers/agent_tools.py:56`
 
 现象：CORS 允许 `*` 且 `allow_credentials=True`；routers 中基本没有 auth dependency；agent code endpoint 可直接调用。
 
@@ -433,10 +433,10 @@
 
 位置：
 
-- `quantclaw/services/model_runtime.py:105`
-- `quantclaw/services/model_runtime.py:123`
-- `quantclaw/api/routers/models.py:77`
-- `quantclaw/api/routers/models.py:102`
+- `quantagent/services/model_runtime.py:105`
+- `quantagent/services/model_runtime.py:123`
+- `quantagent/api/routers/models.py:77`
+- `quantagent/api/routers/models.py:102`
 
 现象：没有手工 fallback rows 时，系统会从已有 OpenAI-compatible provider 自动生成候选；没有模型列表时可能使用 `"gemini-3.5-flash"`。默认模型组也会自动创建 Gemini Hybrid。
 
@@ -454,10 +454,10 @@
 
 位置：
 
-- `quantclaw/services/bot/manager.py:13`
-- `quantclaw/services/bot/manager.py:24`
-- `quantclaw/services/bot/manager.py:61`
-- `quantclaw/services/bot/manager.py:85`
+- `quantagent/services/bot/manager.py:13`
+- `quantagent/services/bot/manager.py:24`
+- `quantagent/services/bot/manager.py:61`
+- `quantagent/services/bot/manager.py:85`
 
 现象：存在一个未接入主路径的 Bot manager 草稿，价格工具返回 `65000.0`，`think_and_act()` 是空实现。
 
@@ -490,7 +490,7 @@
 
 位置：
 
-- `quantclaw_strategy/runner.py` 中 `_normalize_signal`。
+- `quantagent_strategy/runner.py` 中 `_normalize_signal`。
 
 现象：策略返回非 Signal 时会安全地变成 HOLD。
 
@@ -500,7 +500,7 @@
 
 位置：
 
-- `quantclaw/api/core.py` 中 `catch_all`。
+- `quantagent/api/core.py` 中 `catch_all`。
 
 现象：SPA fallback 捕获非 API path 是合理的；但如果 `/api/...` 未命中被 catch-all 返回普通 dict，可能不是标准 404。
 
@@ -512,9 +512,9 @@
 
 位置：
 
-- `quantclaw/services/market_data.py:291`
-- `quantclaw/services/market_data.py:436`
-- `quantclaw/services/market_data.py:742`
+- `quantagent/services/market_data.py:291`
+- `quantagent/services/market_data.py:436`
+- `quantagent/services/market_data.py:742`
 
 判断：Mock 行情是项目约定的正式测试源，不应删除。要做的是防止 mock 与 real 混淆。
 
@@ -537,17 +537,17 @@
 
 位置：
 
-- `quantclaw/services/python_strategy_runtime.py`
+- `quantagent/services/python_strategy_runtime.py`
 
-判断：默认 Docker、read-only、network disabled、tmpfs、timeout 是正确安全方向。`QUANTCLAW_STRATEGY_ALLOW_LOCAL=true` 只应作为开发开关。
+判断：默认 Docker、read-only、network disabled、tmpfs、timeout 是正确安全方向。`QUANTAGENT_STRATEGY_ALLOW_LOCAL=true` 只应作为开发开关。
 
-建议：生产启动时强制 `QUANTCLAW_STRATEGY_ALLOW_LOCAL=false`。
+建议：生产启动时强制 `QUANTAGENT_STRATEGY_ALLOW_LOCAL=false`。
 
 ### K004 - pandas-ta 到 pandas-ta-classic 的导入兼容可以保留
 
 位置：
 
-- `quantclaw_strategy/indicators.py`
+- `quantagent_strategy/indicators.py`
 
 判断：这是依赖兼容 fallback，不会伪造交易事实。
 
@@ -565,7 +565,7 @@
 
 位置：
 
-- `quantclaw/api/routers/bots.py:1468`
+- `quantagent/api/routers/bots.py:1468`
 
 判断：当前实盘执行适配器/对账服务未完成，阻止 LIVE 启动是正确的。问题在于未来解锁前 readiness 必须升级。
 

@@ -10,8 +10,8 @@ export type MarketViewPreferences = {
   dataSourceId: string;
 };
 
-export const MARKET_OVERLAY_PREFERENCES_KEY = 'quantclaw.preferences.market.overlays';
-export const MARKET_VIEW_PREFERENCES_KEY = 'quantclaw.preferences.market.view';
+export const MARKET_OVERLAY_PREFERENCES_KEY = 'quantagent.preferences.market.overlays';
+export const MARKET_VIEW_PREFERENCES_KEY = 'quantagent.preferences.market.view';
 
 export const DEFAULT_MARKET_OVERLAY_PREFERENCES: MarketOverlayPreferences = {
   signals: true,

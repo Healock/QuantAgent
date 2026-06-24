@@ -4,7 +4,7 @@
 
 ## Python 策略
 
-当前重点是 Python source 策略。后端会将源码交给 `quantclaw_strategy.runner`，在本地或容器中执行校验、回测和信号生成。
+当前重点是 Python source 策略。后端会将源码交给 `quantagent_strategy.runner`，在本地或容器中执行校验、回测和信号生成。
 
 策略版本字段包括：
 

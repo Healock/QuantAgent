@@ -47,24 +47,24 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <Box component="header" className="qc-page-header">
+    <Box component="header" className="qa-page-header">
       <Box>
-        <Typography variant="h4" component="h2" className="qc-page-title">{icon}{title}</Typography>
-        {subtitle && <Typography className="qc-page-subtitle" color="text.secondary">{subtitle}</Typography>}
+        <Typography variant="h4" component="h2" className="qa-page-title">{icon}{title}</Typography>
+        {subtitle && <Typography className="qa-page-subtitle" color="text.secondary">{subtitle}</Typography>}
       </Box>
-      {actions && <Box className="qc-action-group">{actions}</Box>}
+      {actions && <Box className="qa-action-group">{actions}</Box>}
     </Box>
   );
 }
 
 export function Panel({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <Paper component="section" className={`neu-card qc-panel ${className}`.trim()}>{children}</Paper>;
+  return <Paper component="section" className={`neu-card qa-panel ${className}`.trim()}>{children}</Paper>;
 }
 
 export function MetricCard({ label, value, tone = 'info' }: { label: React.ReactNode; value: React.ReactNode; tone?: Tone }) {
   return (
-    <Paper className="neu-card-inset qc-metric" sx={{ p: 2 }}>
-      <Typography component="strong" className={`qc-${tone}`} variant="h6">{value}</Typography>
+    <Paper className="neu-card-inset qa-metric" sx={{ p: 2 }}>
+      <Typography component="strong" className={`qa-${tone}`} variant="h6">{value}</Typography>
       <Typography component="span" color="text.secondary">{label}</Typography>
     </Paper>
   );
@@ -81,7 +81,7 @@ export function ActionButton({
       type="button"
       variant={tone === 'info' ? 'outlined' : 'contained'}
       color={buttonColorByTone[tone]}
-      className={`neu-btn qc-btn-${tone} ${className}`.trim()}
+      className={`neu-btn qa-btn-${tone} ${className}`.trim()}
       {...props}
     >
       {children}
@@ -95,21 +95,21 @@ export function StatusBadge({ children, tone = 'info' }: { children: React.React
       size="small"
       label={children}
       color={severityByTone[tone]}
-      className={`qc-status-pill qc-status-pill--${tone}`}
+      className={`qa-status-pill qa-status-pill--${tone}`}
     />
   );
 }
 
 export function FeedbackBanner({ children, tone = 'info' }: { children: React.ReactNode; tone?: Tone }) {
   return (
-    <Alert severity={severityByTone[tone]} className={`neu-alert qc-feedback qc-feedback--${tone}`} role="alert">
+    <Alert severity={severityByTone[tone]} className={`neu-alert qa-feedback qa-feedback--${tone}`} role="alert">
       {children}
     </Alert>
   );
 }
 
 export function EmptyState({ children }: { children: React.ReactNode }) {
-  return <Paper className="neu-card-inset qc-empty">{children}</Paper>;
+  return <Paper className="neu-card-inset qa-empty">{children}</Paper>;
 }
 
 type DataTableColumn<Row> = {
@@ -132,14 +132,14 @@ export function DataTable<Row>({
   const { t } = useI18n();
   const emptyContent = empty ?? t('common.noData');
   return (
-    <TableContainer className="qc-table-wrap" component={Paper}>
-      <Table className="qc-data-table" size="small">
+    <TableContainer className="qa-table-wrap" component={Paper}>
+      <Table className="qa-data-table" size="small">
         <TableHead>
           <TableRow>{columns.map(column => <TableCell key={column.key}>{column.header}</TableCell>)}</TableRow>
         </TableHead>
         <TableBody>
           {rows.length === 0 ? (
-            <TableRow><TableCell className="qc-empty" colSpan={columns.length}>{emptyContent}</TableCell></TableRow>
+            <TableRow><TableCell className="qa-empty" colSpan={columns.length}>{emptyContent}</TableCell></TableRow>
           ) : rows.map((row, index) => (
             <TableRow key={rowKey ? rowKey(row, index) : index}>
               {columns.map(column => <TableCell key={column.key}>{column.render(row)}</TableCell>)}
@@ -168,26 +168,26 @@ export function Modal({
 }) {
   const { t } = useI18n();
   return (
-    <Box className="qc-modal-backdrop" role="presentation" onClick={onClose}>
+    <Box className="qa-modal-backdrop" role="presentation" onClick={onClose}>
       <Paper
         component="section"
-        className={`MuiDialog-paper neu-card qc-modal ${wide ? 'qc-modal--wide' : ''}`.trim()}
+        className={`MuiDialog-paper neu-card qa-modal ${wide ? 'qa-modal--wide' : ''}`.trim()}
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : undefined}
         onClick={event => event.stopPropagation()}
       >
-        <Box component="header" className="qc-modal__header">
+        <Box component="header" className="qa-modal__header">
         <Box>
-          <Typography className="qc-modal__title" variant="h6">{title}</Typography>
-          {subtitle && <Typography className="qc-page-subtitle" color="text.secondary">{subtitle}</Typography>}
+          <Typography className="qa-modal__title" variant="h6">{title}</Typography>
+          {subtitle && <Typography className="qa-page-subtitle" color="text.secondary">{subtitle}</Typography>}
         </Box>
-        <IconButton type="button" className="neu-btn qc-icon-btn" aria-label={t('common.close')} onClick={onClose}>
+        <IconButton type="button" className="neu-btn qa-icon-btn" aria-label={t('common.close')} onClick={onClose}>
           <Close fontSize="small" />
         </IconButton>
         </Box>
-        <Box className="qc-modal__body">{children}</Box>
-        {footer && <Box component="footer" className="qc-modal__footer">{footer}</Box>}
+        <Box className="qa-modal__body">{children}</Box>
+        {footer && <Box component="footer" className="qa-modal__footer">{footer}</Box>}
       </Paper>
     </Box>
   );
@@ -195,10 +195,10 @@ export function Modal({
 
 export function FormField({ label, hint, children }: { label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <Box component="label" className="qc-form-field">
-      <Typography component="span" className="qc-label">{label}</Typography>
+    <Box component="label" className="qa-form-field">
+      <Typography component="span" className="qa-label">{label}</Typography>
       {children}
-      {hint && <Typography component="small" className="qc-field-hint">{hint}</Typography>}
+      {hint && <Typography component="small" className="qa-field-hint">{hint}</Typography>}
     </Box>
   );
 }
@@ -208,9 +208,9 @@ export function SecretField({ value, ariaLabel }: { value: string; ariaLabel: st
   const { t } = useI18n();
 
   return (
-    <Box className="qc-secret-field">
+    <Box className="qa-secret-field">
       <InputBase
-      className="qc-secret-field"
+      className="qa-secret-field"
       type={visible ? 'text' : 'password'}
       value={value}
       aria-label={ariaLabel}
@@ -220,7 +220,7 @@ export function SecretField({ value, ariaLabel }: { value: string; ariaLabel: st
         <InputAdornment position="end">
           <IconButton
             type="button"
-            className="neu-btn qc-icon-btn"
+            className="neu-btn qa-icon-btn"
             aria-label={visible ? t('common.hideSecret') : t('common.showSecret')}
             onClick={() => setVisible(current => !current)}
             edge="end"

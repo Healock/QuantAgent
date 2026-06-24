@@ -2,7 +2,7 @@
 
 ## API 挂载
 
-`quantclaw/api/core.py` 挂载：
+`quantagent/api/core.py` 挂载：
 
 - `/api/plugins`
 - `/api/sys`

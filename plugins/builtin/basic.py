@@ -2,10 +2,10 @@ import asyncio
 
 from pydantic import Field
 
-from quantclaw.api.plugin import ConfigBase, QuantClawPlugin, SandboxMethodType
+from quantagent.api.plugin import ConfigBase, QuantAgentPlugin, SandboxMethodType
 
 
-plugin = QuantClawPlugin(
+plugin = QuantAgentPlugin(
     name="Basic Demo Tools",
     module_name="basic",
     description=(
@@ -13,7 +13,7 @@ plugin = QuantClawPlugin(
         "do not represent real account state or record order intents."
     ),
     version="1.0.0",
-    author="QuantClaw Core",
+    author="QuantAgent Core",
     is_builtin=True,
 )
 

@@ -19,8 +19,8 @@ export function StrategyCodeEditor({
   const { t } = useI18n();
 
   return (
-    <div className="qc-strategy-editor">
-      <label className="qc-label" htmlFor="strategy-python-editor">{t('strategyEditor.source')}</label>
+    <div className="qa-strategy-editor">
+      <label className="qa-label" htmlFor="strategy-python-editor">{t('strategyEditor.source')}</label>
       <CodeMirror
         id="strategy-python-editor"
         aria-label={t('strategyEditor.source')}
@@ -34,7 +34,7 @@ export function StrategyCodeEditor({
         basicSetup={{ lineNumbers: true, highlightActiveLine: true, foldGutter: true }}
       />
       {validationErrors.length > 0 && (
-        <div className="qc-editor-errors" role="alert">
+        <div className="qa-editor-errors" role="alert">
           {validationErrors.map(error => <div key={error}>{error}</div>)}
         </div>
       )}

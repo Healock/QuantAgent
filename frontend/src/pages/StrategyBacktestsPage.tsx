@@ -252,7 +252,7 @@ const [dataSourceId, setDataSourceId] = useState(viewPrefs.dataSourceId || '');
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<BarChart3 size={24} />}
         title={t('backtests.title')}
@@ -266,18 +266,18 @@ const [dataSourceId, setDataSourceId] = useState(viewPrefs.dataSourceId || '');
       />
       {error && <FeedbackBanner tone="danger">{error}</FeedbackBanner>}
       {notice && <FeedbackBanner tone="success">{notice}</FeedbackBanner>}
-      {loading ? <div className="neu-card qc-empty">{t('backtests.loading')}</div> : strategy ? (
+      {loading ? <div className="neu-card qa-empty">{t('backtests.loading')}</div> : strategy ? (
         <>
-          <section className="neu-card qc-backtest-workbench">
-            <div className="qc-card-title-row">
+          <section className="neu-card qa-backtest-workbench">
+            <div className="qa-card-title-row">
               <div>
                 <h3>{strategy.name}</h3>
                 <p>{strategy.bot ? `${strategy.bot.name} / ${strategy.bot.mode}` : t('strategies.unlinkedBot')} · {t('backtests.currentVersion')} {strategy.latest_version?.version || '--'}</p>
               </div>
-              <span className={`qc-status-pill qc-status-pill--${strategy.status.toLowerCase()}`}>{strategy.status}</span>
+              <span className={`qa-status-pill qa-status-pill--${strategy.status.toLowerCase()}`}>{strategy.status}</span>
             </div>
-            <div className="qc-backtest-controls">
-              <div className="qc-backtest-controls__setup">
+            <div className="qa-backtest-controls">
+              <div className="qa-backtest-controls__setup">
                 <label>
                   <span>{t('backtests.version')}</span>
                   <select className="neu-input" value={versionId} onChange={event => setVersionId(event.target.value)}>
@@ -303,11 +303,11 @@ const [dataSourceId, setDataSourceId] = useState(viewPrefs.dataSourceId || '');
                   <input className="neu-input" value={symbol} onChange={event => setSymbol(event.target.value.toUpperCase().replace('/', '_'))} />
                 </label>
               </div>
-              <div className="qc-backtest-controls__batch">
-                <span className="qc-label">{t('backtests.batchTimeframes')}</span>
-                <div className="qc-inline-options">
+              <div className="qa-backtest-controls__batch">
+                <span className="qa-label">{t('backtests.batchTimeframes')}</span>
+                <div className="qa-inline-options">
                   {['1m', '5m', '15m', '1h', '4h', '1d'].map(item => (
-                    <label key={item} className="qc-inline-check">
+                    <label key={item} className="qa-inline-check">
                       <input
                         type="checkbox"
                         checked={batchTimeframes.includes(item)}
@@ -318,7 +318,7 @@ const [dataSourceId, setDataSourceId] = useState(viewPrefs.dataSourceId || '');
                   ))}
                 </div>
               </div>
-              <div className="qc-backtest-controls__window">
+              <div className="qa-backtest-controls__window">
                 <label>
                   <span>{t('backtests.startTime')}</span>
                   <input className="neu-input" type="datetime-local" value={startAt} onChange={event => setStartAt(event.target.value)} />
@@ -332,22 +332,22 @@ const [dataSourceId, setDataSourceId] = useState(viewPrefs.dataSourceId || '');
                   <input className="neu-input" type="number" min="220" max="10000" value={minCandles} onChange={event => setMinCandles(event.target.value)} />
                 </label>
               </div>
-              <div className="qc-backtest-controls__actions">
-                <label className="qc-inline-check">
+              <div className="qa-backtest-controls__actions">
+                <label className="qa-inline-check">
                   <input type="checkbox" checked={walkForward} onChange={event => setWalkForward(event.target.checked)} />
                   {t('common.walkForward')}
                 </label>
-                <button className="neu-btn qc-btn-primary" onClick={runBatchBacktests} disabled={busy || !selectedVersion || !batchTimeframes.length}>
+                <button className="neu-btn qa-btn-primary" onClick={runBatchBacktests} disabled={busy || !selectedVersion || !batchTimeframes.length}>
                   <Play size={16} /> {busy ? t('backtests.running') : t('backtests.runBatch')}
                 </button>
               </div>
             </div>
           </section>
 
-          <section className="neu-card qc-table-card">
+          <section className="neu-card qa-table-card">
             <h3>{t('backtests.matrix')}</h3>
-            <div className="qc-table-scroll">
-              <table className="qc-data-table">
+            <div className="qa-table-scroll">
+              <table className="qa-data-table">
                 <thead>
                   <tr>
                     <th>{t('backtests.version')}</th>
@@ -376,24 +376,24 @@ const [dataSourceId, setDataSourceId] = useState(viewPrefs.dataSourceId || '');
                         <td>{dataset.timeframe || '--'}</td>
                         <td>{formatDate(dataset.data_start)} - {formatDate(dataset.data_end)}</td>
                         <td>{dataset.actual_candles || run.metrics?.candles || '--'}</td>
-                        <td className={netReturn >= 0 ? 'qc-profit' : 'qc-loss'}>{formatPercent(netReturn)}</td>
+                        <td className={netReturn >= 0 ? 'qa-profit' : 'qa-loss'}>{formatPercent(netReturn)}</td>
                         <td>{formatPercent((run.max_drawdown || 0) * 100)}</td>
                         <td>{run.trade_count}</td>
                         <td>{run.win_rate === null || run.win_rate === undefined ? '--' : formatPercent(run.win_rate * 100)}</td>
                         <td>{run.status}</td>
-                        <td><button className="neu-btn qc-text-btn" onClick={() => openChart(run)} disabled={busy}>{t('backtests.chart')}</button></td>
+                        <td><button className="neu-btn qa-text-btn" onClick={() => openChart(run)} disabled={busy}>{t('backtests.chart')}</button></td>
                       </tr>
                     );
                   })}
                   {!visibleRuns.length && (
-                    <tr><td colSpan={12} className="qc-empty-cell">{t('backtests.empty')}</td></tr>
+                    <tr><td colSpan={12} className="qa-empty-cell">{t('backtests.empty')}</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
           </section>
         </>
-      ) : <div className="neu-card qc-empty">{t('backtests.notFound')}</div>}
+      ) : <div className="neu-card qa-empty">{t('backtests.notFound')}</div>}
 
       {chart && (
         <Modal
@@ -403,7 +403,7 @@ const [dataSourceId, setDataSourceId] = useState(viewPrefs.dataSourceId || '');
           onClose={() => setChart(null)}
         >
           <TradingChart candles={chart.candles} markers={chart.signals.map(signal => ({ ...signal, environment: 'SIGNAL' }))} />
-          <div className="qc-market-legend">
+          <div className="qa-market-legend">
             <span>{t('strategies.netReturn')} {formatPercent((chart.metrics.net_return ?? 0) * 100)}</span>
             <span>{t('strategies.leverage')} {chart.metrics.leverage ?? '--'}x</span>
             <span>{t('backtests.longShort', { long: chart.metrics.long_trades ?? 0, short: chart.metrics.short_trades ?? 0 })}</span>

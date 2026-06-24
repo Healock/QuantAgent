@@ -35,15 +35,15 @@ function ThemePresetPreview({ palette, variant }: { palette: ThemePalette; varia
   } as CSSProperties;
 
   return (
-    <span className={`qc-theme-preset__preview qc-theme-preset__preview--${variant}`} style={style} aria-hidden="true">
-      <span className="qc-theme-preset__preview-sidebar">
+    <span className={`qa-theme-preset__preview qa-theme-preset__preview--${variant}`} style={style} aria-hidden="true">
+      <span className="qa-theme-preset__preview-sidebar">
         <i />
         <i />
         <i />
       </span>
-      <span className="qc-theme-preset__preview-main">
-        <span className="qc-theme-preset__preview-line" />
-        <span className="qc-theme-preset__preview-panel">
+      <span className="qa-theme-preset__preview-main">
+        <span className="qa-theme-preset__preview-line" />
+        <span className="qa-theme-preset__preview-panel">
           <i />
           <i />
           <i />
@@ -100,19 +100,19 @@ export default function ThemeSettingsPage() {
   };
 
   return (
-    <Box className="qc-page qc-theme-settings-page">
-      <Box className="qc-page-header">
+    <Box className="qa-page qa-theme-settings-page">
+      <Box className="qa-page-header">
         <Box>
-          <Typography className="qc-page-title" variant="h4" component="h1">
+          <Typography className="qa-page-title" variant="h4" component="h1">
             <PaletteIcon fontSize="inherit" />{t('theme.settings.title')}
           </Typography>
-          <Typography className="qc-page-subtitle" color="text.secondary">
+          <Typography className="qa-page-subtitle" color="text.secondary">
             {t('theme.settings.subtitle')}
           </Typography>
         </Box>
       </Box>
 
-      <Paper className="qc-theme-card" sx={{ p: 3 }}>
+      <Paper className="qa-theme-card" sx={{ p: 3 }}>
         <Stack spacing={2}>
           <Typography variant="h6">{t('theme.mode.title')}</Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
@@ -134,19 +134,19 @@ export default function ThemeSettingsPage() {
         </Stack>
       </Paper>
 
-      <Paper className="qc-theme-card" sx={{ p: 3 }}>
+      <Paper className="qa-theme-card" sx={{ p: 3 }}>
         <Stack spacing={2}>
           <Typography variant="h6">{t('theme.preset.title')}</Typography>
-          <Box className="qc-theme-preset-grid">
+          <Box className="qa-theme-preset-grid">
             {THEME_PRESETS.map(preset => (
               <Button
                 key={preset.id}
                 variant={theme.preset === preset.id ? 'contained' : 'outlined'}
-                className="qc-theme-preset"
+                className="qa-theme-preset"
                 onClick={() => setPreset(preset.id)}
               >
                 <ThemePresetPreview palette={preset.palette} variant={preset.id} />
-                <span className="qc-theme-preset__content">
+                <span className="qa-theme-preset__content">
                   <strong>{t(preset.nameKey)}</strong>
                   <small>{t(preset.descriptionKey)}</small>
                 </span>
@@ -154,12 +154,12 @@ export default function ThemeSettingsPage() {
             ))}
             <Button
               variant={theme.preset === 'custom' ? 'contained' : 'outlined'}
-              className="qc-theme-preset"
+              className="qa-theme-preset"
               aria-label={t('theme.preset.custom')}
               onClick={() => setPreset('custom')}
             >
               <ThemePresetPreview palette={draft} variant="custom" />
-              <span className="qc-theme-preset__content">
+              <span className="qa-theme-preset__content">
                 <strong>{t('theme.preset.custom')}</strong>
                 <small>{t('theme.preset.customDesc')}</small>
               </span>
@@ -168,14 +168,14 @@ export default function ThemeSettingsPage() {
         </Stack>
       </Paper>
 
-      <Paper className="qc-theme-card" sx={{ p: 3 }}>
+      <Paper className="qa-theme-card" sx={{ p: 3 }}>
         <Stack spacing={2.5}>
           <Typography variant="h6">{t('theme.palette.title')}</Typography>
           {feedback && <Alert severity={feedback === t('theme.palette.saved') ? 'success' : 'error'}>{feedback}</Alert>}
-          <Box className="qc-theme-custom-grid">
-            <Box className="qc-theme-custom-panel">
+          <Box className="qa-theme-custom-grid">
+            <Box className="qa-theme-custom-panel">
               <Typography variant="subtitle1">{t('theme.palette.light')}</Typography>
-              <label className={`qc-theme-color-field ${!isHexColor(draft.light.brand) ? 'qc-theme-color-field--error' : ''}`}>
+              <label className={`qa-theme-color-field ${!isHexColor(draft.light.brand) ? 'qa-theme-color-field--error' : ''}`}>
                 <span>{t('theme.palette.lightBrand')}</span>
                 <InputBase
                   value={draft.light.brand}
@@ -184,7 +184,7 @@ export default function ThemeSettingsPage() {
                   fullWidth
                 />
               </label>
-              <label className={`qc-theme-color-field ${!isHexColor(draft.light.accent) ? 'qc-theme-color-field--error' : ''}`}>
+              <label className={`qa-theme-color-field ${!isHexColor(draft.light.accent) ? 'qa-theme-color-field--error' : ''}`}>
                 <span>{t('theme.palette.lightAccent')}</span>
                 <InputBase
                   value={draft.light.accent}
@@ -195,9 +195,9 @@ export default function ThemeSettingsPage() {
               </label>
               <HexColorPicker color={draft.light.brand} onChange={value => setDraftColor('light', 'brand', value)} />
             </Box>
-            <Box className="qc-theme-custom-panel">
+            <Box className="qa-theme-custom-panel">
               <Typography variant="subtitle1">{t('theme.palette.dark')}</Typography>
-              <label className={`qc-theme-color-field ${!isHexColor(draft.dark.brand) ? 'qc-theme-color-field--error' : ''}`}>
+              <label className={`qa-theme-color-field ${!isHexColor(draft.dark.brand) ? 'qa-theme-color-field--error' : ''}`}>
                 <span>{t('theme.palette.darkBrand')}</span>
                 <InputBase
                   value={draft.dark.brand}
@@ -206,7 +206,7 @@ export default function ThemeSettingsPage() {
                   fullWidth
                 />
               </label>
-              <label className={`qc-theme-color-field ${!isHexColor(draft.dark.accent) ? 'qc-theme-color-field--error' : ''}`}>
+              <label className={`qa-theme-color-field ${!isHexColor(draft.dark.accent) ? 'qa-theme-color-field--error' : ''}`}>
                 <span>{t('theme.palette.darkAccent')}</span>
                 <InputBase
                   value={draft.dark.accent}

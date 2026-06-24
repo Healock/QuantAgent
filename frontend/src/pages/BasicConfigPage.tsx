@@ -55,7 +55,7 @@ const BasicConfigPage = () => {
   const renderInput = (item: ConfigItem) => {
     if (item.type === 'bool') {
       return (
-        <label className="qc-inline-check">
+        <label className="qa-inline-check">
           <span className="neu-switch">
             <input type="checkbox" checked={Boolean(item.value)} onChange={event => handleValueChange(item.key, event.target.checked)} />
             <span className="neu-slider" />
@@ -67,7 +67,7 @@ const BasicConfigPage = () => {
     if (item.type === 'list') {
       return (
         <textarea
-          className="neu-input qc-textarea"
+          className="neu-input qa-textarea"
           value={(item.value as string[] || []).join(', ')}
           onChange={event => handleValueChange(item.key, event.target.value.split(',').map(value => value.trim()).filter(Boolean))}
           placeholder={t('basicConfig.listPlaceholder')}
@@ -75,7 +75,7 @@ const BasicConfigPage = () => {
       );
     }
     if (item.type === 'int') {
-      return <input type="number" className="neu-input qc-numeric-input" value={Number(item.value)} onChange={event => handleValueChange(item.key, Number.parseInt(event.target.value, 10))} />;
+      return <input type="number" className="neu-input qa-numeric-input" value={Number(item.value)} onChange={event => handleValueChange(item.key, Number.parseInt(event.target.value, 10))} />;
     }
     if (item.options?.length) {
       return (
@@ -86,7 +86,7 @@ const BasicConfigPage = () => {
     }
     const hidden = item.isSecret && !showSecrets[item.key];
     return (
-      <div className="qc-secret-input">
+      <div className="qa-secret-input">
         <input type={hidden ? 'password' : 'text'} className="neu-input" value={String(item.value)} onChange={event => handleValueChange(item.key, event.target.value)} />
         {item.isSecret && (
           <button type="button" aria-label={hidden ? t('common.showSecret') : t('common.hideSecret')} onClick={() => setShowSecrets(current => ({ ...current, [item.key]: !current[item.key] }))}>
@@ -98,30 +98,30 @@ const BasicConfigPage = () => {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<Settings size={24} />}
         title={t('basicConfig.title')}
         subtitle={t('basicConfig.subtitle')}
       />
       {message && <FeedbackBanner tone={message.tone}>{message.text}</FeedbackBanner>}
-      <div className="neu-card qc-toolbar">
-        <label className="qc-search">
+      <div className="neu-card qa-toolbar">
+        <label className="qa-search">
           <Search size={18} />
           <input className="neu-input" placeholder={t('basicConfig.searchPlaceholder')} value={searchKw} onChange={event => setSearchKw(event.target.value)} />
         </label>
-        <div className="qc-inline-actions">
-          <button className="neu-btn qc-danger" onClick={() => reload(true)}>
+        <div className="qa-inline-actions">
+          <button className="neu-btn qa-danger" onClick={() => reload(true)}>
             <RotateCcw size={16} /> {t('basicConfig.discardReset')}
           </button>
-          <button className="neu-btn qc-btn-primary" onClick={saveConfig}>
+          <button className="neu-btn qa-btn-primary" onClick={saveConfig}>
             <Save size={16} /> {t('common.saveAndApply')}
           </button>
         </div>
       </div>
 
-      <section className="neu-card qc-config-table-wrap">
-        <table className="qc-config-table">
+      <section className="neu-card qa-config-table-wrap">
+        <table className="qa-config-table">
           <thead>
             <tr>
               <th>{t('basicConfig.item')}</th>
@@ -131,17 +131,17 @@ const BasicConfigPage = () => {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={3} className="qc-empty">{t('basicConfig.parsing')}</td></tr>
+              <tr><td colSpan={3} className="qa-empty">{t('basicConfig.parsing')}</td></tr>
             ) : filteredConfigs.map(item => (
               <tr key={item.key}>
                 <td>
-                  <div className="qc-field-title">
+                  <div className="qa-field-title">
                     {item.title}
-                    <span title={item.desc} className="qc-help-icon"><HelpCircle size={14} /></span>
+                    <span title={item.desc} className="qa-help-icon"><HelpCircle size={14} /></span>
                   </div>
-                  <div className="qc-muted qc-mono">{item.key}</div>
+                  <div className="qa-muted qa-mono">{item.key}</div>
                 </td>
-                <td><span className={`qc-type-badge qc-type-badge--${item.type}`}>{item.type}</span></td>
+                <td><span className={`qa-type-badge qa-type-badge--${item.type}`}>{item.type}</span></td>
                 <td>{renderInput(item)}</td>
               </tr>
             ))}

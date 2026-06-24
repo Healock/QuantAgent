@@ -154,7 +154,7 @@ const DashboardPage = () => {
   const marketFresh = staleMinutes !== null && staleMinutes < 10;
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<LayoutDashboard size={24} />}
         title={t('dashboard.title')}
@@ -164,7 +164,7 @@ const DashboardPage = () => {
 
       {error && <FeedbackBanner tone="danger">{t('common.loadFailed', { error })}</FeedbackBanner>}
 
-      <div className="qc-dashboard-grid">
+      <div className="qa-dashboard-grid">
         <StatusCard
           title="Engine"
           value={runtime?.engine === 'online' ? 'ONLINE' : 'UNKNOWN'}
@@ -195,58 +195,58 @@ const DashboardPage = () => {
         />
       </div>
 
-      <div className="qc-dashboard-main">
-        <section className="neu-card qc-panel">
-          <div className="qc-section-head">
+      <div className="qa-dashboard-main">
+        <section className="neu-card qa-panel">
+          <div className="qa-section-head">
             <h3>{t('dashboard.systemOverview')}</h3>
             <Shield size={20} />
           </div>
-          <div className="qc-kv-list">
+          <div className="qa-kv-list">
             <div><span>{t('dashboard.paperEquity')}</span><strong>{formatMoney(overview.totalCurrent)}</strong></div>
-            <div><span>{t('dashboard.paperPnl')}</span><strong className={overview.paperPnl >= 0 ? 'qc-profit' : 'qc-loss'}>{formatMoney(overview.paperPnl)}</strong></div>
+            <div><span>{t('dashboard.paperPnl')}</span><strong className={overview.paperPnl >= 0 ? 'qa-profit' : 'qa-loss'}>{formatMoney(overview.paperPnl)}</strong></div>
             <div><span>{t('dashboard.openclawCommand')}</span><strong>{runtime?.openclaw_command || '--'}</strong></div>
             <div><span>{t('dashboard.commandVisible')}</span><strong>{runtime?.openclaw_command_available_in_engine ? t('common.yes') : t('common.no')}</strong></div>
             <div><span>{t('dashboard.strategyStatus')}</span><strong>{runtime?.openclaw_enabled && runtime.gemini_key_present ? t('dashboard.keyReady') : 'blocked'}</strong></div>
           </div>
         </section>
 
-        <section className="neu-card qc-panel">
-          <div className="qc-section-head">
+        <section className="neu-card qa-panel">
+          <div className="qa-section-head">
             <h3>{t('dashboard.marketFreshness')}</h3>
             <Clock size={20} />
           </div>
-          <div className="qc-kv-list">
+          <div className="qa-kv-list">
             <div><span>{t('dashboard.latestSource')}</span><strong>{freshestMarket?.exchange || '--'}</strong></div>
             <div><span>{t('dashboard.symbolTimeframe')}</span><strong>{freshestMarket ? `${freshestMarket.symbol} · ${freshestMarket.timeframe}` : '--'}</strong></div>
             <div><span>{t('dashboard.latestCandle')}</span><strong>{freshestMarket?.latest_timestamp ? new Date(freshestMarket.latest_timestamp).toLocaleString() : '--'}</strong></div>
-            <div><span>{t('dashboard.latency')}</span><strong className={marketFresh ? 'qc-profit' : 'qc-loss'}>{staleMinutes === null ? '--' : `${staleMinutes} min`}</strong></div>
+            <div><span>{t('dashboard.latency')}</span><strong className={marketFresh ? 'qa-profit' : 'qa-loss'}>{staleMinutes === null ? '--' : `${staleMinutes} min`}</strong></div>
             <div><span>{t('dashboard.closePrice')}</span><strong>{freshestMarket?.latest_close ?? '--'}</strong></div>
           </div>
         </section>
       </div>
 
-      <section className="neu-card qc-panel">
-        <div className="qc-section-head">
+      <section className="neu-card qa-panel">
+        <div className="qa-section-head">
           <h3>{t('dashboard.runningBots')}</h3>
           <Activity size={20} />
         </div>
-        <div className="qc-dashboard-bot-list">
+        <div className="qa-dashboard-bot-list">
           {bots.length === 0 ? (
-            <div className="neu-card-inset qc-empty">{t('dashboard.noBots')}</div>
+            <div className="neu-card-inset qa-empty">{t('dashboard.noBots')}</div>
           ) : bots.map(bot => (
-            <div key={bot.id} className="neu-card-inset qc-dashboard-bot">
+            <div key={bot.id} className="neu-card-inset qa-dashboard-bot">
               <div>
                 <strong>{bot.name}</strong>
-                <div className="qc-muted">{bot.mode} · {(bot.allowed_symbols || []).join(', ') || '--'}</div>
+                <div className="qa-muted">{bot.mode} · {(bot.allowed_symbols || []).join(', ') || '--'}</div>
               </div>
-              <span className={`qc-status-pill ${bot.status === 'RUNNING' ? 'qc-status-pill--running' : ''}`}>{bot.status}</span>
+              <span className={`qa-status-pill ${bot.status === 'RUNNING' ? 'qa-status-pill--running' : ''}`}>{bot.status}</span>
               <div>
                 <strong>{Number(bot.risk_config?.default_leverage || 1)}x</strong>
-                <div className="qc-muted">{t('dashboard.defaultLeverage')}</div>
+                <div className="qa-muted">{t('dashboard.defaultLeverage')}</div>
               </div>
               <div>
                 <strong>{formatPercent(performances[bot.id]?.summary.estimated_total_pnl_percent || 0)}</strong>
-                <div className="qc-muted">{t('dashboard.estimatedPnl')}</div>
+                <div className="qa-muted">{t('dashboard.estimatedPnl')}</div>
               </div>
             </div>
           ))}
@@ -257,7 +257,7 @@ const DashboardPage = () => {
 };
 
 const StatusCard = ({ title, value, icon, sub, tone }: any) => (
-  <div className={`neu-card qc-status-card qc-status-card--${tone || 'neutral'}`}>
+  <div className={`neu-card qa-status-card qa-status-card--${tone || 'neutral'}`}>
     <div>
       <span>{title}</span>
       <strong>{value}</strong>

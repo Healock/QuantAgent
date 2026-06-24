@@ -19,9 +19,9 @@ export function MiniEquityChart({ curve }: { curve: EquityPoint[] }) {
   }).join(' ');
 
   return (
-    <svg className="qc-equity-chart" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
-      <line x1="0" x2={width} y1={height - ((0 - min) / span) * height} y2={height - ((0 - min) / span) * height} className="qc-equity-chart__zero" />
-      <polyline points={polyline} className="qc-equity-chart__line" />
+    <svg className="qa-equity-chart" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
+      <line x1="0" x2={width} y1={height - ((0 - min) / span) * height} y2={height - ((0 - min) / span) * height} className="qa-equity-chart__zero" />
+      <polyline points={polyline} className="qa-equity-chart__line" />
     </svg>
   );
 }

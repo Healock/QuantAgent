@@ -26,8 +26,8 @@ COPY pyproject.toml ./
 RUN pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple && \
     pip install --no-cache-dir ".[test]"
 
-COPY quantclaw/ ./quantclaw/
-COPY quantclaw_strategy/ ./quantclaw_strategy/
+COPY quantagent/ ./quantagent/
+COPY quantagent_strategy/ ./quantagent_strategy/
 COPY migrations/ ./migrations/
 COPY sandbox/ ./sandbox/
 COPY run.py ./

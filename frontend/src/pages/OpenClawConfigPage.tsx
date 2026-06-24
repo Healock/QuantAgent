@@ -8,7 +8,7 @@ import { useCachedQuery } from '../services/useCachedQuery';
 import { useI18n } from '../i18n';
 
 type OpenClawRuntime = {
-  QUANTCLAW_USE_OPENCLAW: boolean;
+  QUANTAGENT_USE_OPENCLAW: boolean;
   OPENCLAW_COMMAND: string;
   OPENCLAW_AGENT_ID: string;
   GEMINI_API_KEY: string;
@@ -16,7 +16,7 @@ type OpenClawRuntime = {
 };
 
 const defaultRuntime: OpenClawRuntime = {
-  QUANTCLAW_USE_OPENCLAW: false,
+  QUANTAGENT_USE_OPENCLAW: false,
   OPENCLAW_COMMAND: 'openclaw',
   OPENCLAW_AGENT_ID: '',
   GEMINI_API_KEY: '',
@@ -42,7 +42,7 @@ const OpenClawConfigPage = () => {
       setMessage(null);
       const res = await apiClient.put('/api/sys/config/openclaw/runtime', {
         ...runtime,
-        QUANTCLAW_USE_OPENCLAW: false,
+        QUANTAGENT_USE_OPENCLAW: false,
       });
       invalidateCache('config:openclaw-runtime');
       setRuntime(prev => ({ ...prev, ...res.data.data }));
@@ -53,13 +53,13 @@ const OpenClawConfigPage = () => {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<Cpu size={24} />}
         title={t('openclaw.title')}
         subtitle={t('openclaw.subtitle')}
         actions={(
-          <button className="neu-btn qc-btn-primary" onClick={saveRuntime}>
+          <button className="neu-btn qa-btn-primary" onClick={saveRuntime}>
             <Save size={16} /> {t('common.saveDefaults')}
           </button>
         )}
@@ -67,15 +67,15 @@ const OpenClawConfigPage = () => {
 
       {message && <FeedbackBanner>{message}</FeedbackBanner>}
 
-      <section className="neu-card qc-model-section">
-        <div className="qc-section-head">
+      <section className="neu-card qa-model-section">
+        <div className="qa-section-head">
           <h3>{t('openclaw.runtimeDefaults')}</h3>
-          <span className="qc-muted">{t('openclaw.botSettingsPath')}</span>
+          <span className="qa-muted">{t('openclaw.botSettingsPath')}</span>
         </div>
 
-        <div className="qc-config-row qc-config-row--openclaw">
+        <div className="qa-config-row qa-config-row--openclaw">
           <div>
-            <label className="qc-label">{t('openclaw.cliCommand')}</label>
+            <label className="qa-label">{t('openclaw.cliCommand')}</label>
             <input
               className="neu-input"
               value={runtime.OPENCLAW_COMMAND}
@@ -83,7 +83,7 @@ const OpenClawConfigPage = () => {
             />
           </div>
           <div>
-            <label className="qc-label">{t('openclaw.defaultAgentId')}</label>
+            <label className="qa-label">{t('openclaw.defaultAgentId')}</label>
             <input
               className="neu-input"
               placeholder={t('common.optional')}
@@ -93,11 +93,11 @@ const OpenClawConfigPage = () => {
           </div>
         </div>
 
-        <div className="neu-card-inset qc-openclaw-key-status">
+        <div className="neu-card-inset qa-openclaw-key-status">
           <ShieldCheck size={18} />
           <div>
             <strong>{runtime.GEMINI_API_KEY_PRESENT ? t('openclaw.providerKeyConfigured') : t('openclaw.providerKeyMissing')}</strong>
-            <div className="qc-muted">
+            <div className="qa-muted">
               {t('openclaw.configureKeysPrefix')} <Link to="/config/models">{t('openclaw.modelKeyPage')}</Link> {t('openclaw.configureKeysSuffix')}
             </div>
           </div>

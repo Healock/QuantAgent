@@ -22,7 +22,7 @@ USE_OPENCLAW = os.environ.get("USE_OPENCLAW", "false").lower() == "true"
 OPENCLAW_COMMAND = os.environ.get("OPENCLAW_COMMAND", "openclaw")
 OPENCLAW_AGENT_ID = os.environ.get("OPENCLAW_AGENT_ID", "")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-MODEL_FALLBACKS = os.environ.get("QUANTCLAW_MODEL_FALLBACKS", "")
+MODEL_FALLBACKS = os.environ.get("QUANTAGENT_MODEL_FALLBACKS", "")
 
 TASK_QUEUE = f"qc:tasks:{BOT_ID}"
 RESULT_QUEUE = f"qc:results:{BOT_ID}"
@@ -88,13 +88,13 @@ def compact_openclaw_event_payload(payload: dict) -> dict:
 
 def _agent_tool_manifest_text() -> str:
     try:
-        from quantclaw.services.agent_tools import build_agent_tool_manifest
+        from quantagent.services.agent_tools import build_agent_tool_manifest
 
         return json.dumps(build_agent_tool_manifest(), ensure_ascii=False, indent=2)
     except Exception as exc:
         return json.dumps(
             {
-                "import": "from quantclaw.agent import market, data, news, portfolio, report",
+                "import": "from quantagent.agent import market, data, news, portfolio, report",
                 "note": f"engine manifest import unavailable: {exc}; using sandbox static fallback",
                 "tool_layers": {
                     "analysis": "Compressed calculations that usually answer market questions directly.",
@@ -166,35 +166,35 @@ def _agent_tool_manifest_text() -> str:
 
 
 def build_chat_instruction() -> str:
-    display_timezone = os.environ.get("QUANTCLAW_DISPLAY_TIMEZONE", "Asia/Shanghai")
+    display_timezone = os.environ.get("QUANTAGENT_DISPLAY_TIMEZONE", "Asia/Shanghai")
     tool_manifest = _agent_tool_manifest_text()
     return (
-        "You are a QuantClaw Bot. Reply as JSON only.\n"
+        "You are a QuantAgent Bot. Reply as JSON only.\n"
         "You may return either:\n"
         "1) type `chat_response` with message, observations, and next_actions; or\n"
         "2) type `agent_tool_code_request` with reason and code when you need fresh data or calculations.\n"
         "Agent tool code must be Python and should import tools like:\n"
-        "`from quantclaw.agent import market`.\n"
-        "For report helpers, you may also import `from quantclaw.agent import data, news, portfolio, report`.\n"
+        "`from quantagent.agent import market`.\n"
+        "For report helpers, you may also import `from quantagent.agent import data, news, portfolio, report`.\n"
         "Tool selection guide: infer the user's analysis intent, then prefer the most semantically specific analysis tool. "
         "Use `market.analyze_trend(...)` for trend, direction, weekly, long-term, YTD, or 今年以来 questions. "
         "Use `market.volatility_stats(...)`, `market.volume_spikes(...)`, and `market.indicator_snapshot(...)` for matching statistical, volume, or indicator questions. "
         "For YTD, 今年以来, or year-to-date questions, use `lookback=\"ytd\"` or `start_at=\"<year>-01-01T00:00:00Z\"` with `timeframe=\"1d\"`. "
         "For custom research, use low-level tools such as `market.get_candles_frame(...)`; if raw tool results include suggested_next_tools, consider them before final interpretation.\n"
-        "For data analysis, prefer `from quantclaw.agent import market, data, news, portfolio, report`; use `market.get_candles_frame(...)` "
+        "For data analysis, prefer `from quantagent.agent import market, data, news, portfolio, report`; use `market.get_candles_frame(...)` "
         "when you want a pandas DataFrame. If you use `market.get_candles(...)`, read `result['candles']` before "
         "building a DataFrame. Do not paste raw candle arrays into the final response. Return metrics, small tables, "
         "observations, and conclusions through `report`; `report.log(...)` records an observation.\n"
         f"Tool manifest:\n{tool_manifest}\n"
         "Evidence response structure: when answering market or strategy questions, separate Tool facts, Model inference, "
-        "Trading plan, and Missing evidence. Tool facts are exact values returned by QuantClaw tools. Model inference is "
+        "Trading plan, and Missing evidence. Tool facts are exact values returned by QuantAgent tools. Model inference is "
         "your interpretation from those facts. Trading plan must be conditional and risk-bounded, not a guaranteed outcome. "
         "Missing evidence lists data needed before stronger conclusions.\n"
         "Raw candles may be loaded inside Agent tool code for exact pandas-style computation; final answers must cite only "
         "compressed evidence and do not paste raw candle arrays.\n"
         "Use agent_tool_code_request instead of guessing when the user asks for a timeframe, symbol, "
         "dataset, account, or calculation not already present in payload.context, payload.evidence, or tool results.\n"
-        f"QuantClaw current user display timezone is {display_timezone}. Tool timestamps ending with `Z` are UTC; convert them "
+        f"QuantAgent current user display timezone is {display_timezone}. Tool timestamps ending with `Z` are UTC; convert them "
         "before comparing with user-stated local times. For a specific minute such as 22:20, prefer 5m or 15m candles "
         "over 1h candles, and query the symbol named by the user instead of defaulting to ETH_USDT.\n"
         "If you return structured JSON with a time from the user, include both the original user_time/timezone and a UTC ISO 8601 field ending in `Z`.\n"
@@ -209,7 +209,7 @@ def build_chat_instruction() -> str:
 
 def build_agent_tool_feedback_instruction() -> str:
     return (
-        "You are a QuantClaw Bot receiving an Agent tool result. Reply as JSON only with type `chat_response`, "
+        "You are a QuantAgent Bot receiving an Agent tool result. Reply as JSON only with type `chat_response`, "
         "message, observations, and next_actions. Prefer payload.agent_tool_result.analysis_report and analysis_summary "
         "over raw stdout. Use the tool result as evidence, but do not copy raw candle arrays into your response. "
         "For market or strategy answers, explicitly separate Tool facts, Model inference, Trading plan, and Missing evidence. "
@@ -249,7 +249,7 @@ def openclaw_error_chat_response(result: dict) -> dict:
     return {
         "type": "chat_response",
         "message": (
-            "OpenClaw 调用失败，QuantClaw 没有拿到可用的模型回复。\n"
+            "OpenClaw 调用失败，QuantAgent 没有拿到可用的模型回复。\n"
             f"错误类型: {error_type}\n"
             f"模型: {result.get('model_ref') or 'unknown'}\n"
             f"原因: {visible_detail}"
@@ -294,7 +294,7 @@ def should_try_model_fallback(result: dict) -> bool:
 
 def fallback_candidates_for_scene(scene: str) -> list[dict]:
     try:
-        payload = json.loads(os.environ.get("QUANTCLAW_MODEL_FALLBACKS", MODEL_FALLBACKS) or "{}")
+        payload = json.loads(os.environ.get("QUANTAGENT_MODEL_FALLBACKS", MODEL_FALLBACKS) or "{}")
     except json.JSONDecodeError:
         return []
     if not isinstance(payload, dict):
@@ -330,7 +330,7 @@ def parse_openai_compatible_response(body: dict) -> dict:
     content = message.get("content") or first.get("text") or ""
     parsed = parse_json_object_text(str(content))
     if not parsed:
-        return {"error": "Fallback provider did not return valid QuantClaw JSON.", "stdout": str(content)[-4000:]}
+        return {"error": "Fallback provider did not return valid QuantAgent JSON.", "stdout": str(content)[-4000:]}
     parsed.setdefault("_openclaw_meta", {})
     parsed["_openclaw_meta"].update(
         {
@@ -348,7 +348,7 @@ def run_openai_compatible_fallback(candidate: dict, prompt: str, timeout_seconds
             "messages": [
                 {
                     "role": "system",
-                    "content": "Return QuantClaw JSON only. Do not include Markdown or raw candle arrays.",
+                    "content": "Return QuantAgent JSON only. Do not include Markdown or raw candle arrays.",
                 },
                 {"role": "user", "content": prompt},
             ],
@@ -610,7 +610,7 @@ def build_mock_analysis(message: dict) -> dict:
                 trigger.get("reason") or "Consider simulated BUY only after a clear short-window upward drift."
             ),
             "exit_rule": "Prefer HOLD or simulated SELL when drift weakens or context is unclear.",
-            "risk_rule": "No live orders until QuantClaw explicitly enables contract trading.",
+            "risk_rule": "No live orders until QuantAgent explicitly enables contract trading.",
         },
         "observations": {
             "latest_price": tick["price"],
@@ -659,12 +659,12 @@ def build_mock_signal(message: dict, analysis: dict) -> dict:
         "mode": BOT_CONFIG.get("mode", "SIMULATION"),
         "strategy": analysis.get("strategy_draft", {}),
         "reasoning": (
-            f"{trigger_reason} QuantClaw active strategy triggered this simulated signal; "
-            "QuantClaw remains responsible for risk control and execution."
+            f"{trigger_reason} QuantAgent active strategy triggered this simulated signal; "
+            "QuantAgent remains responsible for risk control and execution."
             if trigger_reason
             else (
-                "Signal generated from QuantClaw active strategy trigger and sandbox market review. "
-                "This is a sandbox signal only; QuantClaw decides execution."
+                "Signal generated from QuantAgent active strategy trigger and sandbox market review. "
+                "This is a sandbox signal only; QuantAgent decides execution."
             )
         ),
         "decision_source": "mock_runner",
@@ -696,7 +696,7 @@ def build_blocked_openclaw_tick_signal(message: dict) -> dict:
         "price": tick["price"],
         "confidence": 0.0,
         "mode": BOT_CONFIG.get("mode", "SIMULATION"),
-        "reasoning": "OpenClaw tick decision execution is unavailable; QuantClaw blocked trading instead of using a mock signal.",
+        "reasoning": "OpenClaw tick decision execution is unavailable; QuantAgent blocked trading instead of using a mock signal.",
         "decision_source": "system_blocked",
         "blocked_reason": "OPENCLAW_TICK_DECISION_UNAVAILABLE",
     }
@@ -755,7 +755,7 @@ def handle_strategy_generation_request(message: dict) -> dict:
         return {
             "type": "strategy_authoring_blocked",
             "reason": "OPENCLAW_DISABLED",
-            "message": "OpenClaw is disabled in this sandbox, so QuantClaw will not synthesize a strategy artifact.",
+            "message": "OpenClaw is disabled in this sandbox, so QuantAgent will not synthesize a strategy artifact.",
             "request_id": payload.get("request_id"),
             "source": "sandbox_openclaw_guard",
         }
@@ -764,11 +764,11 @@ def handle_strategy_generation_request(message: dict) -> dict:
         scene="strategy_research",
         task_name="strategy writer",
         instruction=(
-            "You are the QuantClaw Python strategy writer. You must write a real Python file, not Markdown.\n"
+            "You are the QuantAgent Python strategy writer. You must write a real Python file, not Markdown.\n"
             "Read payload.sdk_contract before writing code. Use only documented fields and copy a supplied template when practical.\n"
             "Write the strategy artifact to OPENCLAW_STATE_DIR/strategies/{request_id}/strategy.py.\n"
-            "The file must import from quantclaw_strategy and define STRATEGY = StrategyMeta(...) plus "
-            "generate_signal(ctx) -> Signal. Use pandas-ta-classic through ctx.ta or quantclaw_strategy.ta.\n"
+            "The file must import from quantagent_strategy and define STRATEGY = StrategyMeta(...) plus "
+            "generate_signal(ctx) -> Signal. Use pandas-ta-classic through ctx.ta or quantagent_strategy.ta.\n"
             "The SDK also exposes SignalDirection; ctx.data contains candles through the current candle close. "
             "Signal supports leverage plus absolute stop_loss/take_profit or percentage stop_loss_pct/take_profit_pct.\n"
             "Use 1h timeframe by default for medium-term contract trading. Include leverage, stop loss, "
@@ -808,7 +808,7 @@ def write_fallback_python_strategy(payload: dict) -> dict:
     artifact_dir.mkdir(parents=True, exist_ok=True)
     artifact_path = artifact_dir / "strategy.py"
     if family == "ema":
-        source = f'''from quantclaw_strategy import RiskProfile, Signal, StrategyMeta
+        source = f'''from quantagent_strategy import RiskProfile, Signal, StrategyMeta
 
 
 STRATEGY = StrategyMeta(
@@ -816,7 +816,7 @@ STRATEGY = StrategyMeta(
     version="1.0.0",
     timeframe="1h",
     symbols=["{symbol}"],
-    description="Medium-term EMA crossover strategy generated for QuantClaw Python backtesting.",
+    description="Medium-term EMA crossover strategy generated for QuantAgent Python backtesting.",
     warmup_bars=80,
 )
 
@@ -856,7 +856,7 @@ def generate_signal(ctx):
     return Signal(action="HOLD", reason="No EMA crossover on the latest closed candle.")
 '''
     else:
-        source = f'''from quantclaw_strategy import Signal, StrategyMeta
+        source = f'''from quantagent_strategy import Signal, StrategyMeta
 
 
 STRATEGY = StrategyMeta(
@@ -864,7 +864,7 @@ STRATEGY = StrategyMeta(
     version="1.0.0",
     timeframe="1h",
     symbols=["{symbol}"],
-    description="Medium-term MACD strategy generated for QuantClaw Python backtesting.",
+    description="Medium-term MACD strategy generated for QuantAgent Python backtesting.",
     warmup_bars=120,
 )
 
@@ -998,7 +998,7 @@ def build_fallback_macd_candidate(payload: dict) -> dict:
         ],
         "author_reasoning": (
             "The strategy uses MACD histogram crosses for timing, EMA 200 for regime filtering, RSI to avoid overheated entries, "
-            "and explicit stop/take-profit rules so QuantClaw can backtest it deterministically on Mock and real candles."
+            "and explicit stop/take-profit rules so QuantAgent can backtest it deterministically on Mock and real candles."
         ),
     }
 
@@ -1075,7 +1075,7 @@ def openclaw_env() -> dict:
 
 def ensure_openclaw_ready(env: dict) -> dict | None:
     OPENCLAW_STATE_DIR.mkdir(parents=True, exist_ok=True)
-    onboard_marker = OPENCLAW_STATE_DIR / ".quantclaw_openclaw_onboarded"
+    onboard_marker = OPENCLAW_STATE_DIR / ".quantagent_openclaw_onboarded"
     if GEMINI_API_KEY and not onboard_marker.exists():
         sandbox_log("openclaw onboarding start", state_dir=OPENCLAW_STATE_DIR)
         onboarded = subprocess.run(
@@ -1250,7 +1250,7 @@ def run_openclaw_json_task(
     command.extend(
         [
             "--session-id",
-            f"quantclaw-{BOT_ID}-{scene}",
+            f"quantagent-{BOT_ID}-{scene}",
             "--message",
             prompt,
             "--local",
@@ -1258,7 +1258,7 @@ def run_openclaw_json_task(
         ]
     )
     try:
-        sandbox_log("openclaw command run", task=task_name, session=f"quantclaw-{BOT_ID}-{scene}")
+        sandbox_log("openclaw command run", task=task_name, session=f"quantagent-{BOT_ID}-{scene}")
         completed = subprocess.run(
             command,
             check=False,
@@ -1353,10 +1353,10 @@ def handle_openclaw_backtest_result(message: dict) -> dict:
         scene="backtest_optimization",
         task_name="backtest reviewer",
         instruction=(
-            "You are the QuantClaw backtest reviewer. Produce JSON only. "
+            "You are the QuantAgent backtest reviewer. Produce JSON only. "
             "Return type `backtest_reflection` with reflection details. "
             "If the result is weak and a revision is justified, write a revised Python strategy file under "
-            "OPENCLAW_STATE_DIR/strategies/{request_id}/strategy.py using quantclaw_strategy, then return type "
+            "OPENCLAW_STATE_DIR/strategies/{request_id}/strategy.py using quantagent_strategy, then return type "
             "`strategy_artifact_written` with artifact_path and revision_reason. "
             "Do not emit casual text and do not request direct execution."
         ),

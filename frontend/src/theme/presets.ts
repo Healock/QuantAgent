@@ -1,8 +1,8 @@
 import type { ThemeMode, ThemePalette, ThemePreset, ThemePresetDefinition } from './types';
 
-export const THEME_MODE_KEY = 'quantclaw.theme';
-export const THEME_PRESET_KEY = 'quantclaw.themePreset';
-export const THEME_PALETTE_KEY = 'quantclaw.palette';
+export const THEME_MODE_KEY = 'quantagent.theme';
+export const THEME_PRESET_KEY = 'quantagent.themePreset';
+export const THEME_PALETTE_KEY = 'quantagent.palette';
 
 export const FIXED_TRADING_COLORS = {
   positive: { light: '#187f5c', dark: '#43c693' },
@@ -13,9 +13,9 @@ export const FIXED_TRADING_COLORS = {
 
 export const THEME_PRESETS: ThemePresetDefinition[] = [
   {
-    id: 'quantclaw',
-    nameKey: 'theme.preset.quantclaw',
-    descriptionKey: 'theme.preset.quantclawDesc',
+    id: 'quantagent',
+    nameKey: 'theme.preset.quantagent',
+    descriptionKey: 'theme.preset.quantagentDesc',
     palette: {
       light: { brand: '#ea5252', accent: '#9c6ade' },
       dark: { brand: '#e05252', accent: '#a07be0' },
@@ -42,7 +42,7 @@ export function isThemeMode(value: string | null): value is ThemeMode {
 }
 
 export function isThemePreset(value: string | null): value is ThemePreset {
-  return value === 'quantclaw' || value === 'neumorphism' || value === 'custom';
+  return value === 'quantagent' || value === 'neumorphism' || value === 'custom';
 }
 
 export function isHexColor(value: string): boolean {

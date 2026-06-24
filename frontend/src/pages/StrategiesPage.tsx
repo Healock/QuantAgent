@@ -67,7 +67,7 @@ type BacktestChartData = {
   metrics: Record<string, any>;
 };
 
-const EMA_TEMPLATE = `from quantclaw_strategy import Signal, SignalDirection, StrategyMeta
+const EMA_TEMPLATE = `from quantagent_strategy import Signal, SignalDirection, StrategyMeta
 
 STRATEGY = StrategyMeta(
     name="EMA Contract Strategy",
@@ -307,21 +307,21 @@ export default function StrategiesPage() {
   };
 
   return (
-    <div className="qc-page">
+    <div className="qa-page">
       <PageHeader
         icon={<BarChart3 size={24} />}
         title={t('strategies.title')}
         subtitle={t('strategies.subtitle')}
         actions={(
           <>
-            <button className="neu-btn qc-btn-primary" onClick={openNew}><Plus size={16} /> {t('strategies.create')}</button>
+            <button className="neu-btn qa-btn-primary" onClick={openNew}><Plus size={16} /> {t('strategies.create')}</button>
             <button className="neu-btn" onClick={() => loadStrategies(true)} disabled={loading}><RefreshCw size={16} /> {t('common.refresh')}</button>
           </>
         )}
       />
       {error && <FeedbackBanner tone="danger">{error}</FeedbackBanner>}
       {notice && <FeedbackBanner tone="success">{notice}</FeedbackBanner>}
-      <div className="neu-card qc-filter-bar">
+      <div className="neu-card qa-filter-bar">
         <select className="neu-input" value={status} onChange={event => setStatus(event.target.value)}>
           <option value="">{t('strategies.allStatus')}</option>
           {['DRAFT', 'VALIDATED', 'BACKTESTING', 'ACTIVE_SIMULATION', 'NEEDS_REVISION', 'REJECTED', 'ARCHIVED'].map(item => <option key={item}>{item}</option>)}
@@ -334,55 +334,55 @@ export default function StrategiesPage() {
           <option value="">{t('strategies.allSources')}</option>
           {sources.map(item => <option key={item}>{item}</option>)}
         </select>
-        <label className="qc-inline-check"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> {t('strategies.showArchived')}</label>
+        <label className="qa-inline-check"><input type="checkbox" checked={showArchived} onChange={event => setShowArchived(event.target.checked)} /> {t('strategies.showArchived')}</label>
         <button className="neu-btn" onClick={() => loadStrategies(true)}>{t('strategies.applyFilter')}</button>
       </div>
-      {loading ? <div className="neu-card qc-empty">{t('strategies.loading')}</div> : (
-        <div className="qc-strategy-grid">
+      {loading ? <div className="neu-card qa-empty">{t('strategies.loading')}</div> : (
+        <div className="qa-strategy-grid">
           {visibleStrategies.map(strategy => {
             const backtest = strategy.latest_backtest;
             const metrics = backtest?.metrics || {};
             const totalReturn = backtest?.total_return || 0;
             return (
-              <article className="neu-card qc-strategy-card" key={strategy.id}>
-                <div className="qc-card-title-row">
+              <article className="neu-card qa-strategy-card" key={strategy.id}>
+                <div className="qa-card-title-row">
                   <div><h3>{strategy.name}</h3><p>{strategy.bot?.name || t('strategies.unlinkedBot')} / {strategy.source}</p></div>
-                  <span className={`qc-status-pill qc-status-pill--${strategy.status.toLowerCase()}`}>{strategy.status}</span>
+                  <span className={`qa-status-pill qa-status-pill--${strategy.status.toLowerCase()}`}>{strategy.status}</span>
                 </div>
-                <div className="qc-strategy-meta">
+                <div className="qa-strategy-meta">
                   <div><span>{t('strategies.version')}</span><strong>{strategy.latest_version?.version || '--'}</strong></div>
                   <div><span>{t('strategies.timeframe')}</span><strong>{strategy.latest_version?.timeframe || '--'}</strong></div>
                   <div><span>{t('strategies.symbols')}</span><strong>{strategy.latest_version?.symbols?.join(', ') || '--'}</strong></div>
                 </div>
-                <p className="qc-strategy-purpose">{strategy.latest_version?.purpose || t('strategies.noPurpose')}</p>
-                <div className="qc-strategy-metrics">
+                <p className="qa-strategy-purpose">{strategy.latest_version?.purpose || t('strategies.noPurpose')}</p>
+                <div className="qa-strategy-metrics">
                   <div><span>{t('strategies.backtest')}</span><strong>{backtest?.status || t('strategies.notBacktested')}</strong></div>
-                  <div><span>{t('strategies.netReturn')}</span><strong className={totalReturn >= 0 ? 'qc-profit' : 'qc-loss'}>{formatPercent((metrics.net_return ?? totalReturn) * 100)}</strong></div>
+                  <div><span>{t('strategies.netReturn')}</span><strong className={totalReturn >= 0 ? 'qa-profit' : 'qa-loss'}>{formatPercent((metrics.net_return ?? totalReturn) * 100)}</strong></div>
                   <div><span>{t('strategies.trades')}</span><strong>{backtest?.trade_count ?? 0}</strong></div>
                   <div><span>{t('strategies.leverage')}</span><strong>{formatNumber(metrics.leverage, 1)}x</strong></div>
                 </div>
-                {backtest?.reason && <div className="qc-reason">{backtest.reason}</div>}
+                {backtest?.reason && <div className="qa-reason">{backtest.reason}</div>}
                 {!!strategy.backtest_matrix?.length && (
-                  <div className="qc-reason">
+                  <div className="qa-reason">
                     {strategy.backtest_matrix.slice(0, 4).map(run => {
                       const dataset = run.dataset || run.metrics?.dataset || {};
                       return `${dataset.data_source_name || dataset.exchange || 'dataset'}: ${run.status} ${formatPercent((run.metrics?.net_return ?? run.total_return) * 100)}`;
                     }).join(' / ')}
                   </div>
                 )}
-                <div className="qc-card-actions qc-strategy-actions">
-                  <button className="neu-btn qc-text-btn" onClick={() => openDetail(strategy, 'edit')}><Pencil size={15} /> {t('strategies.edit')}</button>
-                  <button className="neu-btn qc-text-btn" onClick={() => cloneStrategy(strategy)}><Copy size={15} /> {t('strategies.clone')}</button>
-                  <Link className="neu-btn qc-btn-primary" to={`/strategies/${strategy.id}/backtests`}><BarChart3 size={15} /> {t('strategies.backtest')}</Link>
-                  <button className="neu-btn qc-text-btn" onClick={() => openBacktestChart(strategy)} disabled={!backtest}><BarChart3 size={15} /> {t('strategies.chart')}</button>
-                  <Link className="neu-btn qc-text-btn" to={`/market?symbol=${encodeURIComponent(strategy.latest_version?.symbols?.[0] || 'ETH_USDT')}`}><ExternalLink size={15} /> {t('strategies.market')}</Link>
-                  <button className="neu-btn qc-icon-btn" title={t('strategies.archiveTitle')} onClick={() => archiveStrategy(strategy)}><Archive size={15} /></button>
-                  <button className="neu-btn qc-icon-btn qc-danger" title={t('strategies.deleteTitle')} onClick={() => deleteStrategy(strategy)}><Trash2 size={15} /></button>
+                <div className="qa-card-actions qa-strategy-actions">
+                  <button className="neu-btn qa-text-btn" onClick={() => openDetail(strategy, 'edit')}><Pencil size={15} /> {t('strategies.edit')}</button>
+                  <button className="neu-btn qa-text-btn" onClick={() => cloneStrategy(strategy)}><Copy size={15} /> {t('strategies.clone')}</button>
+                  <Link className="neu-btn qa-btn-primary" to={`/strategies/${strategy.id}/backtests`}><BarChart3 size={15} /> {t('strategies.backtest')}</Link>
+                  <button className="neu-btn qa-text-btn" onClick={() => openBacktestChart(strategy)} disabled={!backtest}><BarChart3 size={15} /> {t('strategies.chart')}</button>
+                  <Link className="neu-btn qa-text-btn" to={`/market?symbol=${encodeURIComponent(strategy.latest_version?.symbols?.[0] || 'ETH_USDT')}`}><ExternalLink size={15} /> {t('strategies.market')}</Link>
+                  <button className="neu-btn qa-icon-btn" title={t('strategies.archiveTitle')} onClick={() => archiveStrategy(strategy)}><Archive size={15} /></button>
+                  <button className="neu-btn qa-icon-btn qa-danger" title={t('strategies.deleteTitle')} onClick={() => deleteStrategy(strategy)}><Trash2 size={15} /></button>
                 </div>
               </article>
             );
           })}
-          {!visibleStrategies.length && <div className="neu-card qc-empty">{t('strategies.empty')}</div>}
+          {!visibleStrategies.length && <div className="neu-card qa-empty">{t('strategies.empty')}</div>}
         </div>
       )}
 
@@ -393,11 +393,11 @@ export default function StrategiesPage() {
           subtitle={t('strategies.editorSubtitle')}
           onClose={() => setEditorMode(null)}
           footer={editorMode !== 'view'
-            ? <button className="neu-btn qc-btn-primary" disabled={busy} onClick={saveVersion}><Save size={16} /> {t('common.saveAndValidate')}</button>
-            : <button className="neu-btn qc-btn-primary" disabled={busy} onClick={editCurrentVersion}><Pencil size={16} /> {t('strategies.editCurrent')}</button>}
+            ? <button className="neu-btn qa-btn-primary" disabled={busy} onClick={saveVersion}><Save size={16} /> {t('common.saveAndValidate')}</button>
+            : <button className="neu-btn qa-btn-primary" disabled={busy} onClick={editCurrentVersion}><Pencil size={16} /> {t('strategies.editCurrent')}</button>}
         >
           {editorMode !== 'view' && (
-            <label className="qc-form-field"><span className="qc-label">{t('strategies.changeNote')}</span>
+            <label className="qa-form-field"><span className="qa-label">{t('strategies.changeNote')}</span>
               <input className="neu-input" value={changeNote} onChange={event => setChangeNote(event.target.value)} placeholder={t('strategies.changeNotePlaceholder')} />
             </label>
           )}
@@ -426,7 +426,7 @@ export default function StrategiesPage() {
           onClose={() => setChart(null)}
         >
           <TradingChart candles={chart.candles} markers={chart.signals.map(signal => ({ ...signal, environment: 'SIGNAL' }))} />
-          <div className="qc-market-legend">
+          <div className="qa-market-legend">
             <span>{t('strategies.netReturn')} {formatPercent((chart.metrics.net_return ?? 0) * 100)}</span>
             <span>{t('strategies.leverage')} {formatNumber(chart.metrics.leverage, 1)}x</span>
             <span>{t('strategies.longShort', { long: chart.metrics.long_trades ?? 0, short: chart.metrics.short_trades ?? 0 })}</span>

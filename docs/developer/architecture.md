@@ -29,9 +29,9 @@ PostgreSQL        Bot Sandbox Containers
 
 ## 主要包
 
-- `quantclaw/api`：FastAPI app 和 routers。
-- `quantclaw/core`：Docker Bot 管理、日志、结果桥、Tortoise 配置。
-- `quantclaw/models`：Tortoise ORM 模型。
-- `quantclaw/services`：策略、行情、新闻、模型、实盘安全、数据源、OpenClaw 等服务。
-- `quantclaw_strategy`：Python 策略 SDK 与 runner。
+- `quantagent/api`：FastAPI app 和 routers。
+- `quantagent/core`：Docker Bot 管理、日志、结果桥、Tortoise 配置。
+- `quantagent/models`：Tortoise ORM 模型。
+- `quantagent/services`：策略、行情、新闻、模型、实盘安全、数据源、OpenClaw 等服务。
+- `quantagent_strategy`：Python 策略 SDK 与 runner。
 - `sandbox`：Bot sandbox 镜像与 Redis runner。

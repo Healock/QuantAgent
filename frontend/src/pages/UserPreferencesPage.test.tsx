@@ -50,7 +50,7 @@ describe('UserPreferencesPage', () => {
 
     expect(loadMarketOverlayPreferences().signals).toBe(false);
     expect(loadMarketViewPreferences().timeframe).toBe('4h');
-    expect(localStorage.getItem('quantclaw.locale')).toBe('ja-JP');
+    expect(localStorage.getItem('quantagent.locale')).toBe('ja-JP');
     expect(apiClient.put).toHaveBeenCalledWith('/api/sys/config/display', { display_timezone: 'UTC' });
     expect(screen.getByText('ユーザー設定を保存しました。')).toBeInTheDocument();
   });

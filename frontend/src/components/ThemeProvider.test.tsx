@@ -51,39 +51,39 @@ describe('ThemeProvider', () => {
     await user.click(screen.getByRole('button', { name: '切换到亮色主题' }));
 
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
-    expect(localStorage.getItem('quantclaw.theme')).toBe('light');
+    expect(localStorage.getItem('quantagent.theme')).toBe('light');
   });
 
   it('restores a stored selection before consulting system preference', () => {
-    localStorage.setItem('quantclaw.theme', 'light');
+    localStorage.setItem('quantagent.theme', 'light');
 
     renderToggle();
 
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
   });
 
-  it('defaults to the QuantClaw MUI preset and exposes it on the root element', () => {
+  it('defaults to the QuantAgent MUI preset and exposes it on the root element', () => {
     render(
       <I18nProvider>
         <ThemeProvider><ThemeProbe /></ThemeProvider>
       </I18nProvider>,
     );
 
-    expect(screen.getByTestId('preset')).toHaveTextContent('quantclaw');
-    expect(document.documentElement).toHaveAttribute('data-theme-preset', 'quantclaw');
-    expect(document.documentElement.style.getPropertyValue('--qc-brand')).toBeTruthy();
+    expect(screen.getByTestId('preset')).toHaveTextContent('quantagent');
+    expect(document.documentElement).toHaveAttribute('data-theme-preset', 'quantagent');
+    expect(document.documentElement.style.getPropertyValue('--qa-brand')).toBeTruthy();
   });
 
-  it('uses Nekro-style defaults instead of neumorphic defaults for the QuantClaw preset', () => {
+  it('uses Nekro-style defaults instead of neumorphic defaults for the QuantAgent preset', () => {
     render(
       <I18nProvider>
         <ThemeProvider><ThemeProbe /></ThemeProvider>
       </I18nProvider>,
     );
 
-    expect(document.documentElement).toHaveAttribute('data-theme-preset', 'quantclaw');
-    expect(document.documentElement.style.getPropertyValue('--qc-brand')).toBe('#e05252');
-    expect(document.documentElement.style.getPropertyValue('--qc-accent')).toBe('#a07be0');
+    expect(document.documentElement).toHaveAttribute('data-theme-preset', 'quantagent');
+    expect(document.documentElement.style.getPropertyValue('--qa-brand')).toBe('#e05252');
+    expect(document.documentElement.style.getPropertyValue('--qa-accent')).toBe('#a07be0');
     expect(document.documentElement.style.getPropertyValue('--neu-shadow')).not.toContain('-8px -8px');
   });
 
@@ -99,7 +99,7 @@ describe('ThemeProvider', () => {
 
     expect(screen.getByTestId('preset')).toHaveTextContent('neumorphism');
     expect(document.documentElement).toHaveAttribute('data-theme-preset', 'neumorphism');
-    expect(localStorage.getItem('quantclaw.themePreset')).toBe('neumorphism');
+    expect(localStorage.getItem('quantagent.themePreset')).toBe('neumorphism');
   });
 
   it('persists valid custom palette values and rejects invalid hex colors', async () => {
@@ -111,11 +111,11 @@ describe('ThemeProvider', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'set palette' }));
-    expect(localStorage.getItem('quantclaw.palette')).toContain('#112233');
-    expect(document.documentElement.style.getPropertyValue('--qc-brand')).toBe('#778899');
+    expect(localStorage.getItem('quantagent.palette')).toContain('#112233');
+    expect(document.documentElement.style.getPropertyValue('--qa-brand')).toBe('#778899');
 
     await user.click(screen.getByRole('button', { name: 'set invalid palette' }));
-    expect(localStorage.getItem('quantclaw.palette')).toContain('#112233');
-    expect(document.documentElement.style.getPropertyValue('--qc-brand')).toBe('#778899');
+    expect(localStorage.getItem('quantagent.palette')).toContain('#112233');
+    expect(document.documentElement.style.getPropertyValue('--qa-brand')).toBe('#778899');
   });
 });

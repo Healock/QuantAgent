@@ -107,7 +107,7 @@ export default function BotPersonasPage() {
   };
 
   return (
-    <div className="qc-page qc-persona-page">
+    <div className="qa-page qa-persona-page">
       <PageHeader
         icon={<Brain size={24} />}
         title={t('personas.title')}
@@ -115,31 +115,31 @@ export default function BotPersonasPage() {
       />
       {notice && <FeedbackBanner tone={notice.tone}>{notice.text}</FeedbackBanner>}
 
-      <section className="neu-card qc-base-persona-card">
-        <div className="qc-section-head">
+      <section className="neu-card qa-base-persona-card">
+        <div className="qa-section-head">
           <div>
             <h3>{t('personas.basePersona')}</h3>
-            <span className="qc-muted">{t('personas.basePersonaHelp')}</span>
+            <span className="qa-muted">{t('personas.basePersonaHelp')}</span>
           </div>
-          <span className="qc-status-pill qc-status-pill--info">{t('personas.boundaryTag')}</span>
+          <span className="qa-status-pill qa-status-pill--info">{t('personas.boundaryTag')}</span>
         </div>
-        <div className="qc-base-persona-text">{manifest.base_persona || t('personas.loadingContract')}</div>
+        <div className="qa-base-persona-text">{manifest.base_persona || t('personas.loadingContract')}</div>
       </section>
 
-      <section className="qc-persona-editor-layout">
-        <div className="neu-card qc-persona-list-card">
-          <div className="qc-section-head">
+      <section className="qa-persona-editor-layout">
+        <div className="neu-card qa-persona-list-card">
+          <div className="qa-section-head">
             <h3>{t('personas.personaList')}</h3>
             <button type="button" className="neu-btn neu-btn-sm" onClick={addPersona}>
               <Plus size={16} /> {t('personas.add')}
             </button>
           </div>
-          <div className="qc-model-list">
+          <div className="qa-model-list">
             {drafts.map(persona => (
               <button
                 key={persona.id}
                 type="button"
-                className={`qc-persona-list-item ${selected?.id === persona.id ? 'active' : ''}`}
+                className={`qa-persona-list-item ${selected?.id === persona.id ? 'active' : ''}`}
                 onClick={() => setSelectedId(persona.id)}
               >
                 <span>
@@ -149,63 +149,63 @@ export default function BotPersonasPage() {
                 {persona.description && <em>{persona.description}</em>}
               </button>
             ))}
-            {drafts.length === 0 && <div className="qc-muted">{t('personas.empty')}</div>}
+            {drafts.length === 0 && <div className="qa-muted">{t('personas.empty')}</div>}
           </div>
         </div>
 
-        <div className="neu-card qc-persona-form-card">
-          <div className="qc-section-head">
+        <div className="neu-card qa-persona-form-card">
+          <div className="qa-section-head">
             <div>
               <h3>{t('personas.prompt')}</h3>
-              {selected && <span className="qc-muted">{selected.id}</span>}
+              {selected && <span className="qa-muted">{selected.id}</span>}
             </div>
             {selected && (
-              <button type="button" className="neu-btn neu-btn-sm qc-danger" onClick={removeSelected}>
+              <button type="button" className="neu-btn neu-btn-sm qa-danger" onClick={removeSelected}>
                 <Trash2 size={16} /> {t('personas.delete')}
               </button>
             )}
           </div>
 
           {selected ? (
-            <div className="qc-form">
+            <div className="qa-form">
               <label>
-                <span className="qc-label">{t('personas.personaId')}</span>
+                <span className="qa-label">{t('personas.personaId')}</span>
                 <input
-                  className="neu-input qc-field"
+                  className="neu-input qa-field"
                   value={selected.id}
                   onChange={event => updateSelected({ id: event.target.value })}
                 />
               </label>
               <label>
-                <span className="qc-label">{t('personas.name')}</span>
+                <span className="qa-label">{t('personas.name')}</span>
                 <input
-                  className="neu-input qc-field"
+                  className="neu-input qa-field"
                   value={selected.name}
                   onChange={event => updateSelected({ name: event.target.value })}
                 />
               </label>
               <label>
-                <span className="qc-label">{t('personas.description')}</span>
+                <span className="qa-label">{t('personas.description')}</span>
                 <input
-                  className="neu-input qc-field"
+                  className="neu-input qa-field"
                   value={selected.description}
                   onChange={event => updateSelected({ description: event.target.value })}
                 />
               </label>
               <label>
-                <span className="qc-label">{t('personas.promptLabel')}</span>
+                <span className="qa-label">{t('personas.promptLabel')}</span>
                 <textarea
-                  className="neu-input qc-textarea"
+                  className="neu-input qa-textarea"
                   value={selected.prompt}
                   onChange={event => updateSelected({ prompt: event.target.value })}
                 />
               </label>
-              <button type="button" className="neu-btn qc-btn-primary" onClick={saveLibrary} disabled={saving}>
+              <button type="button" className="neu-btn qa-btn-primary" onClick={saveLibrary} disabled={saving}>
                 <Save size={16} /> {saving ? t('common.saving') : t('personas.saveLibrary')}
               </button>
             </div>
           ) : (
-            <div className="qc-muted">{t('personas.selectOrAdd')}</div>
+            <div className="qa-muted">{t('personas.selectOrAdd')}</div>
           )}
         </div>
       </section>

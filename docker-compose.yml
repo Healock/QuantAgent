@@ -1,0 +1,68 @@
+name: quantclaw
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: quantclaw-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-quantclaw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quantclaw_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-quantclaw_db}
+    ports:
+      - "127.0.0.1:7532:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: quantclaw-redis
+    restart: always
+    ports:
+      - "127.0.0.1:7379:6379"
+    volumes:
+      - redis_data:/data
+
+  engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: quantclaw-engine
+    restart: always
+    depends_on:
+      - db
+      - redis
+    env_file:
+      - .env
+    ports:
+      - "0.0.0.0:7800:7800"
+    environment:
+      - DATABASE_URL=postgres://${POSTGRES_USER:-quantclaw}:${POSTGRES_PASSWORD:-quantclaw_secret}@db:5432/${POSTGRES_DB:-quantclaw_db}
+      - REDIS_URL=redis://redis:6379/0
+      - JWT_SECRET=${JWT_SECRET:-your_super_secret_key}
+      - QUANTCLAW_HOST_ROOT=${QUANTCLAW_HOST_ROOT:-/root/QuantClaw}
+      - QUANTCLAW_MARKET_EXCHANGE=${QUANTCLAW_MARKET_EXCHANGE:-okx}
+      - QUANTCLAW_MARKET_TIMEFRAME=${QUANTCLAW_MARKET_TIMEFRAME:-1m}
+      - QUANTCLAW_MARKET_POLL_SECONDS=${QUANTCLAW_MARKET_POLL_SECONDS:-20}
+      - QUANTCLAW_RELOAD=false
+    volumes:
+      - ./.env:/app/.env
+      - ./plugins:/app/plugins
+      - ./quantclaw:/app/quantclaw
+      - ./quantclaw_strategy:/app/quantclaw_strategy
+      - ./run.py:/app/run.py
+      - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  docs:
+    build:
+      context: ./docs
+      dockerfile: Dockerfile
+    container_name: quantclaw-docs
+    restart: always
+    ports:
+      - "0.0.0.0:7891:80"
+
+volumes:
+  postgres_data:
+  redis_data:

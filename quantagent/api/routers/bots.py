@@ -1074,7 +1074,7 @@ async def _enqueue_strategy_authoring(
         "payload": brief,
     }
     client = _redis_client()
-    client.rpush(f"qc:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
+    client.rpush(f"qa:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
     await _record_event(
         bot,
         "strategy_sdk_contract_sent",
@@ -1121,7 +1121,7 @@ async def _enqueue_backtest_result(
         "payload": await _backtest_task_payload(bot, strategy, version, backtest),
     }
     client = _redis_client()
-    client.rpush(f"qc:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
+    client.rpush(f"qa:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
     await _record_event(bot, "backtest_result_enqueued", event)
     return True
 
@@ -1639,7 +1639,7 @@ async def enqueue_tick(bot_id: str, payload: TickPayload):
         "payload": payload.model_dump(),
     }
     client = _redis_client()
-    client.rpush(f"qc:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
+    client.rpush(f"qa:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
     await _record_event(bot, "tick_enqueued", event)
     logger.info("Queued tick for bot %s: %s %s.", bot.id, payload.symbol, payload.price)
     return {"status": "success", "data": event}
@@ -1748,7 +1748,7 @@ async def chat_with_bot(bot_id: str, payload: ChatPayload):
         },
     }
     client = _redis_client()
-    client.rpush(f"qc:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
+    client.rpush(f"qa:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
     await _record_event(bot, "chat_user_message", event)
     await _record_event(
         bot,

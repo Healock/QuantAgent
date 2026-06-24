@@ -21,7 +21,7 @@
 
 `ResultBridge`：
 
-- 消费 `qc:results:{bot_id}`。
+- 消费 `qa:results:{bot_id}`。
 - 记录 Bot 事件。
 - 将 simulation signal 写入 paper trade。
 - 记录 token usage。
@@ -33,7 +33,7 @@
 - 根据 active strategy 解析 symbols。
 - 从 mock 或 CCXT 获取 candles。
 - 评估 JSON DSL 或 Python 策略触发器。
-- 将 tick 投递到 `qc:tasks:{bot_id}`。
+- 将 tick 投递到 `qa:tasks:{bot_id}`。
 
 ## Runtime Schema
 

@@ -71,7 +71,7 @@ class ResultBridge:
             await client.aclose()
 
     async def _drain_bot(self, client: redis.Redis, bot: BotInstance):
-        queue_name = f"qc:results:{bot.id}"
+        queue_name = f"qa:results:{bot.id}"
         while True:
             raw = await client.lpop(queue_name)
             if raw is None:
@@ -323,7 +323,7 @@ class ResultBridge:
             "objective": "Write a corrected QuantAgent Python strategy artifact that conforms exactly to the SDK contract.",
         }
         task = {"id": revision_payload["request_id"], "type": "strategy_revision_request", "payload": revision_payload}
-        await client.rpush(f"qc:tasks:{bot.id}", json.dumps(task, ensure_ascii=False))
+        await client.rpush(f"qa:tasks:{bot.id}", json.dumps(task, ensure_ascii=False))
         await BotEventLog.create(
             id=uuid.uuid4(),
             bot=bot,
@@ -442,7 +442,7 @@ class ResultBridge:
                 }
         await BotEventLog.create(id=uuid.uuid4(), bot=bot, event_type="strategy_backtest_tool_completed", payload=result)
         await client.rpush(
-            f"qc:tasks:{bot.id}",
+            f"qa:tasks:{bot.id}",
             json.dumps(
                 {
                     "id": str(uuid.uuid4()),
@@ -506,7 +506,7 @@ class ResultBridge:
             "honesty_guard": payload.get("honesty_guard"),
         }
         await client.rpush(
-            f"qc:tasks:{bot.id}",
+            f"qa:tasks:{bot.id}",
             json.dumps(
                 {
                     "id": str(uuid.uuid4()),

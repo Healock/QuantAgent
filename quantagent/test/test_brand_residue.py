@@ -7,6 +7,7 @@ FORBIDDEN_MARKERS = (
     "quant" + "claw",
     "q" + "c-",
     "q" + "c_",
+    "q" + "c:",
 )
 
 

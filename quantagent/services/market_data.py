@@ -268,7 +268,7 @@ class CryptoMarketDataService:
         }
         client = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"), decode_responses=True)
         try:
-            await client.rpush(f"qc:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
+            await client.rpush(f"qa:tasks:{bot.id}", json.dumps(event, ensure_ascii=False))
         finally:
             await client.aclose()
 

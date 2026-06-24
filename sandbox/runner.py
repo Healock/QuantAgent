@@ -24,8 +24,8 @@ OPENCLAW_AGENT_ID = os.environ.get("OPENCLAW_AGENT_ID", "")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 MODEL_FALLBACKS = os.environ.get("QUANTAGENT_MODEL_FALLBACKS", "")
 
-TASK_QUEUE = f"qc:tasks:{BOT_ID}"
-RESULT_QUEUE = f"qc:results:{BOT_ID}"
+TASK_QUEUE = f"qa:tasks:{BOT_ID}"
+RESULT_QUEUE = f"qa:results:{BOT_ID}"
 ASYNC_TASK_TYPES = {"backtest_result", "strategy_generation_request", "strategy_authoring_request", "strategy_revision_request"}
 
 _running = True

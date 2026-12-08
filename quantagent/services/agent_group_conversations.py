@@ -21,9 +21,15 @@ def public_conversation_event(group_id: UUID, event: HarnessEvent) -> tuple[Role
     if event.method == "assistant/message" and isinstance(event.data.get("text"), str):
         return role, "message", {"text": event.data["text"][:16_000]}
     if event.method == "tool/call" and isinstance(event.data.get("name"), str):
-        return role, "tool_call", {"name": logical_tool_name(event.data["name"])[:200]}
+        data = {"name": logical_tool_name(event.data["name"])[:200]}
+        if isinstance(call_id := event.data.get("callId"), str) and call_id:
+            data["call_id"] = call_id[:200]
+        return role, "tool_call", data
     if event.method == "tool/result" and isinstance(event.data.get("text"), str):
-        return role, "tool_result", {"text": event.data["text"][:8_000], "failed": event.data.get("failed") is True}
+        data = {"text": event.data["text"][:8_000], "failed": event.data.get("failed") is True}
+        if isinstance(call_id := event.data.get("toolCallId"), str) and call_id:
+            data["call_id"] = call_id[:200]
+        return role, "tool_result", data
     if event.method == "session.status" and event.data.get("status") in {"running", "idle"}:
         return role, "status", {"status": event.data["status"]}
     # Harness user/message can include a platform task/prompt; those events are not browser-visible.

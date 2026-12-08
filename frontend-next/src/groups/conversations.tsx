@@ -14,6 +14,7 @@ import { activityPhaseLabel, isActivityRunning, useActivities } from '../system/
 import { useResource } from '../useResource';
 import { QueryFeedback } from '../workspace';
 import { ConversationReply } from './conversation-reply';
+import { conversationRows, type Execution, type ToolExecution } from './conversation-execution';
 import { conversation, describePromptBudget, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
 
 const meetingStatus: Record<string, string> = { QUEUED: '等待运行', ANALYZING: '运行中', COMPLETED: '已完成', FAILED: '未完成' };
@@ -119,13 +120,20 @@ const modelStops: Record<string, string> = { stop: '正常结束', tool_call: '�
   filtered: '供应商中止内容', other: '其他停止原因' };
 const tokenCount = (value: number) => `${value.toLocaleString('zh-CN')} tokens`;
 
-function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay?: number }) {
+type Arrival = (id: string) => number | undefined;
+const noArrival: Arrival = () => undefined;
+
+function useEntrance(arrivalDelay?: number) {
   const [delay] = useState(arrivalDelay);
-  const entrance = {
-    initial: delay === undefined ? false as const : { opacity: 0.25 },
+  return {
+    initial: delay === undefined ? false as const : { opacity: 0.06 },
     animate: { opacity: 1 },
-    transition: { duration: 0.2, delay, ease: 'easeOut' as const },
+    transition: { duration: 0.42, delay, ease: 'easeOut' as const },
   };
+}
+
+function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay?: number }) {
+  const entrance = useEntrance(arrivalDelay);
   const displayTime = useDisplayTime();
   const time = <time className="qa-muted text-xs tabular-nums" dateTime={event.at}>{displayTime(event.at, 'clock')}</time>;
   if (event.kind === 'message' || event.kind === 'user_message') {
@@ -144,27 +152,6 @@ function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay
     </motion.li>;
   }
   const toolStyle = 'inline-flex max-w-full flex-wrap items-center gap-x-1.5 rounded-md border border-[var(--line-soft)] bg-[var(--mauve-3)] px-2 py-1 text-xs';
-  if (event.kind === 'model_request') {
-    const { index, elapsed_ms, requested_max_tokens, input_tokens, output_tokens, reasoning_tokens, stop_reason, outcome,
-      request_bytes, request_limit_bytes, request_bytes_incomplete } = event.data;
-    const stop = outcome === 'forwarded' ? modelStops[stop_reason ?? ''] ?? '未返回停止原因' : reasons[outcome] ?? '请求中断';
-    return <motion.li {...entrance}><details className="group">
-      <summary className={`${toolStyle} cursor-pointer select-none [&::-webkit-details-marker]:hidden`}>
-        <span>模型请求 #{index} · {stop} · {(elapsed_ms / 1000).toFixed(2)} 秒</span>{time}
-        <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
-      </summary>
-      <div className="qa-muted mt-1 grid gap-1 px-2 text-xs [overflow-wrap:anywhere]">
-        {request_bytes !== undefined && <div>请求体：{request_bytes_incomplete ? '至少 ' : ''}{request_bytes.toLocaleString()} 字节
-          {request_limit_bytes !== undefined && ` · 上限 ${request_limit_bytes.toLocaleString()} 字节`}</div>}
-        {requested_max_tokens !== undefined && <>
-          <div>请求输出预算：{tokenCount(requested_max_tokens)}</div>
-          <div>输入：{input_tokens === undefined ? '未返回' : tokenCount(input_tokens)}</div>
-          <div>实际输出：{output_tokens === undefined ? '未返回' : tokenCount(output_tokens)}</div>
-          <div>推理用量：{reasoning_tokens === undefined ? '未返回' : tokenCount(reasoning_tokens)}</div>
-        </>}
-      </div>
-    </details></motion.li>;
-  }
   if (event.kind === 'status' && event.data.status === 'failed' && event.data.reason) return <motion.li {...entrance}>
     <FailureNotice failures={[roleFailure(event.role, event.data.reason, event.data.initial_complete, event.data.diagnostic)]} />
   </motion.li>;
@@ -172,28 +159,87 @@ function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay
     <span>第 {event.data.attempt}/{event.data.max_attempts} 次尝试 · {Object.hasOwn(reasons, event.data.reason)
       ? reasons[event.data.reason] : '上一次未完成，正在重试。'}</span>{time}
   </div></motion.li>;
-  if (event.kind === 'tool_call') return <motion.li {...entrance}><div className={toolStyle}>
-    <TerminalRounded className="!size-4 text-[var(--plum-11)]" aria-hidden="true" />
-    <span className="font-mono [overflow-wrap:anywhere]">调用工具 · {event.data.name}</span>{time}
-  </div></motion.li>;
-  const suppliedFile = event.kind === 'tool_result' && !event.data.failed &&
-    /^<path>(?:[^<>\r\n]*\/)?(evidence|review)\.json<\/path>/.exec(event.data.text)?.[1];
-  if (suppliedFile) {
-    return <motion.li {...entrance}><div className={toolStyle}>
-      <CheckCircleOutlineRounded className="!size-4 text-[var(--jade-11)]" aria-hidden="true" />
-      <span>{suppliedFile === 'review' ? '已读取评审材料' : '已读取本轮证据'}</span>{time}
-    </div></motion.li>;
-  }
-  if (event.kind === 'tool_result') return <motion.li {...entrance}><details className="group">
-    <summary className={`${toolStyle} cursor-pointer select-none [&::-webkit-details-marker]:hidden`}>
-      {event.data.failed ? <ErrorOutlineRounded className="!size-4 text-danger" aria-hidden="true" /> :
-        <CheckCircleOutlineRounded className="!size-4 text-[var(--jade-11)]" aria-hidden="true" />}
-      <span>{event.data.failed ? '工具执行失败' : '工具结果'}</span>{time}
+  return null;
+}
+
+function ExecutionTime({ at }: { at: string }) {
+  const displayTime = useDisplayTime();
+  return <time className="qa-muted ml-auto text-xs tabular-nums" dateTime={at}>{displayTime(at, 'clock')}</time>;
+}
+
+function ModelDetails({ event }: { event: NonNullable<Execution['model']> }) {
+  const { index, elapsed_ms, requested_max_tokens, input_tokens, output_tokens, reasoning_tokens, stop_reason, outcome,
+    request_bytes, request_limit_bytes, request_bytes_incomplete } = event.data;
+  const stop = outcome === 'forwarded' ? modelStops[stop_reason ?? ''] ?? '未返回停止原因' : reasons[outcome] ?? '请求中断';
+  return <details className="group">
+    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
+      <span className="font-semibold">模型请求 #{index} · {stop} · {(elapsed_ms / 1000).toFixed(2)} 秒</span>
+      <ExecutionTime at={event.at} />
       <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
     </summary>
-    {event.data.text && <pre className="mt-1 max-h-48 overflow-auto rounded-md bg-[var(--mauve-3)] px-3 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{event.data.text}</pre>}
-  </details></motion.li>;
-  return null;
+    <div className="qa-muted grid gap-1 border-t border-[var(--line-soft)] px-3 py-2 text-xs [overflow-wrap:anywhere]">
+      {request_bytes !== undefined && <div>请求体：{request_bytes_incomplete ? '至少 ' : ''}{request_bytes.toLocaleString()} 字节
+        {request_limit_bytes !== undefined && ` · 上限 ${request_limit_bytes.toLocaleString()} 字节`}</div>}
+      {requested_max_tokens !== undefined && <>
+        <div>请求输出预算：{tokenCount(requested_max_tokens)}</div>
+        <div>输入：{input_tokens === undefined ? '未返回' : tokenCount(input_tokens)}</div>
+        <div>实际输出：{output_tokens === undefined ? '未返回' : tokenCount(output_tokens)}</div>
+        <div>推理用量：{reasoning_tokens === undefined ? '未返回' : tokenCount(reasoning_tokens)}</div>
+      </>}
+    </div>
+  </details>;
+}
+
+function ToolStatus({ tool, arrivalDelay }: { tool: ToolExecution; arrivalDelay?: number }) {
+  const entrance = useEntrance(arrivalDelay);
+  const { result } = tool;
+  const suppliedFile = result && !result.data.failed &&
+    /^<path>(?:[^<>\r\n]*\/)?(evidence|review)\.json<\/path>/.exec(result.data.text)?.[1];
+  const title = !result ? '暂未返回结果' : result.data.failed ? '工具执行失败' :
+    suppliedFile === 'review' ? '已读取评审材料' : suppliedFile === 'evidence' ? '已读取本轮证据' : '工具结果';
+  const label = <>
+    {result && (result.data.failed ? <ErrorOutlineRounded className="!size-4 text-danger" aria-hidden="true" /> :
+      <CheckCircleOutlineRounded className="!size-4 text-[var(--jade-11)]" aria-hidden="true" />)}
+    <span>{title}</span>
+    {result && <ExecutionTime at={result.at} />}
+  </>;
+  return <motion.div {...entrance} className="min-w-0 flex-1">
+    {result?.data.text && !suppliedFile ? <details className="group">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-1.5 [&::-webkit-details-marker]:hidden">
+        {label}<ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
+      </summary>
+      <pre className="mt-1 max-h-48 overflow-auto rounded-md bg-[var(--mauve-3)] p-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{result.data.text}</pre>
+    </details> : <div className="qa-muted flex flex-wrap items-center gap-x-1.5">{label}</div>}
+  </motion.div>;
+}
+
+function ExecutionTool({ tool, arrival }: { tool: ToolExecution; arrival: Arrival }) {
+  const { call, result } = tool;
+  const rowDelay = arrival((tool.call ?? tool.result).id);
+  const entrance = useEntrance(rowDelay);
+  return <motion.li {...entrance} className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-0.5 py-1">
+    {call && <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <TerminalRounded className="!size-4 text-[var(--plum-11)]" aria-hidden="true" />
+      <span className="font-mono [overflow-wrap:anywhere]">调用工具 · {call.data.name}</span>
+      <ExecutionTime at={call.at} />
+    </div>}
+    <ToolStatus key={result?.id ?? 'pending'} tool={tool}
+      arrivalDelay={rowDelay === undefined && result ? arrival(result.id) : undefined} />
+  </motion.li>;
+}
+
+function ExecutionRow({ execution, arrival }: { execution: Execution; arrival: Arrival }) {
+  const rowDelay = arrival(execution.anchor.id);
+  const entrance = useEntrance(rowDelay);
+  return <motion.li {...entrance} className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
+    <div data-nw-ui className="nw-message-content min-w-0 rounded-lg text-xs">
+      {execution.model && <ModelDetails event={execution.model} />}
+      {execution.tools.length > 0 && <ul aria-label="工具执行" className={`divide-y divide-[var(--line-soft)] px-3 py-0.5 ${execution.model ? 'border-t border-[var(--line-soft)]' : ''}`}>
+        {execution.tools.map(tool => <ExecutionTool key={(tool.call ?? tool.result).id} tool={tool}
+          arrival={rowDelay === undefined ? arrival : noArrival} />)}
+      </ul>}
+    </div>
+  </motion.li>;
 }
 
 const chatLabels: Record<ChatState, string> = { waiting: '正式判断中 · 可留言', ready: '在线', busy: '等待回复', closed: '会话已关闭' };
@@ -239,16 +285,20 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const previous = previousTimeline.current;
   const animateArrivals = active && previous.active && !previous.catchingUp && previous.snapshot !== undefined && !reducedMotion;
   const previousTail = previous.snapshot?.events.at(-1)?.id;
-  let arrivalIndex = 0;
+  const arrivals = new Map<string, number>();
+  if (animateArrivals) for (const event of newest?.events ?? []) {
+    if (event.kind === 'status' && event.data.status !== 'retrying' && !(event.data.status === 'failed' && event.data.reason)) continue;
+    if (!previousTail || compareEventIds(event.id, previousTail) > 0) arrivals.set(event.id, Math.min(arrivals.size * 0.065, 0.26));
+  }
+  const arrival: Arrival = id => arrivals.get(id);
   const events = older ? mergeEvents(older.events, newest?.events ?? []) : newest?.events ?? [];
   const works = { ...older?.works, ...newest?.works };
   const tail = newest?.events ?? [];
   const last = tail.at(-1);
   const statusEvent = tail.filter(event => event.work_id === last?.work_id && event.kind === 'status').at(-1);
-  const messages = events.filter(event => event.kind !== 'status' || event.data.status === 'retrying' ||
-    event.data.status === 'failed' && !!event.data.reason);
-  const latestId = messages.at(-1)?.id;
-  const firstId = messages[0]?.id;
+  const messages = conversationRows(events);
+  const latestId = events.at(-1)?.id;
+  const firstId = messages[0]?.event.id;
   const liveChat = newest?.live;
   const canSendLive = liveChat && (liveChat.state === 'waiting' || liveChat.state === 'ready');
   const available = canSendLive || direct && liveChat?.state !== 'busy';
@@ -348,14 +398,14 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
       </Button></div>}
       {historyError && <p className="text-danger text-xs" role="alert">{historyError}</p>}
       {messages.length ? <ol className="flex min-w-0 flex-col gap-2 p-0">
-        {messages.map((event, index) => {
-          const arrived = animateArrivals && (!previousTail || compareEventIds(event.id, previousTail) > 0);
+        {messages.map(({ event, execution }, index) => {
           return <Fragment key={event.id}>
-            {!work && messages[index - 1]?.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
+            {!work && messages[index - 1]?.event.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
               <Link className="qa-link" to={workPath(groupId, event.work_id, role)}>{workLabels[works[event.work_id]?.kind ?? 'meeting'] ?? '会话'}</Link>
               <time dateTime={works[event.work_id]?.as_of ?? event.at}>{displayTime(works[event.work_id]?.as_of ?? event.at)}</time>
             </li>}
-            <Event event={event} arrivalDelay={arrived ? Math.min(arrivalIndex++ * 0.045, 0.18) : undefined} />
+            {execution ? <ExecutionRow execution={execution} arrival={arrival} /> :
+              <Event event={event} arrivalDelay={arrival(event.id)} />}
           </Fragment>;
         })}
       </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}

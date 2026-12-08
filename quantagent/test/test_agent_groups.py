@@ -786,9 +786,9 @@ async def test_group_conversation_scopes_latest_real_events_and_excludes_interna
         await record_conversation_event(world.group.id, first, HarnessEvent("assistant/message", session, {"text": "earlier"}))
         await record_conversation_event(world.group.id, latest, HarnessEvent("user/message", session, {"text": "internal task"}))
         await record_conversation_event(world.group.id, latest, HarnessEvent("tool/call", session,
-                                                                            {"name": "read", "arguments": "internal path"}))
+                                                                            {"name": "read", "arguments": "internal path", "callId": "call-1"}))
         await record_conversation_event(world.group.id, latest, HarnessEvent("tool/result", session,
-                                                                            {"text": "observed", "failed": False}))
+                                                                            {"text": "observed", "failed": False, "toolCallId": "call-1"}))
         await record_conversation_event(world.group.id, latest, HarnessEvent("assistant/message", session,
                                                                             {"text": "public reply", "private": "ignore"}))
         await record_conversation_event(world.group.id, latest, HarnessEvent("assistant/message",
@@ -796,8 +796,8 @@ async def test_group_conversation_scopes_latest_real_events_and_excludes_interna
         projected = (await client.get(base)).json()["data"]
         assert projected["meeting_id"] == str(latest)
         assert [(item["role"], item["kind"], item["data"]) for item in projected["events"]] == [
-            ("researcher", "tool_call", {"name": "read"}),
-            ("researcher", "tool_result", {"text": "observed", "failed": False}),
+            ("researcher", "tool_call", {"name": "read", "call_id": "call-1"}),
+            ("researcher", "tool_result", {"text": "observed", "failed": False, "call_id": "call-1"}),
             ("researcher", "message", {"text": "public reply"}),
         ]
         assert (await client.get(f"/api/agent-groups/{other.id}/conversation")).json()["data"]["events"] == []

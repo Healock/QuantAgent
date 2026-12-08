@@ -963,14 +963,14 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
         page.route("**/*", fixture)
         page.add_init_script("""(() => {
             window.arrivals = {};
-            const item = 'div[aria-label$="消息记录"] > ol > li';
+            const item = 'div[aria-label$="消息记录"] > ol > li, ul[aria-label="工具执行"] > li, ul[aria-label="工具执行"] > li > div:last-child';
             new MutationObserver(records => {
                 for (const record of records) {
                     const nodes = record.type === 'attributes' ? [record.target] : [...record.addedNodes];
                     for (const node of nodes) if (node instanceof HTMLElement) {
                         for (const row of [node, ...node.querySelectorAll('li')]) {
                             if (!row.matches(item)) continue;
-                            const label = row.textContent.match(/淡入测试 [0-9]+|调用工具 · fade-check/)?.[0];
+                            const label = row.textContent.match(/淡入测试 [0-9]+|调用工具 · fade-check|模型请求 #7|工具执行失败/)?.[0];
                             if (!label) continue;
                             (window.arrivals[label] ??= []).push(Number(getComputedStyle(row).opacity));
                         }
@@ -985,11 +985,29 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
         expect(log.get_by_text("淡入测试 1", exact=True)).to_be_attached()
         conversation_rows.append(message(index))
         if preference == "no-preference":
-            conversation_rows.append({**message(84), "kind": "tool_call", "data": {"name": "fade-check"}})
-            expect(log.get_by_text("调用工具 · fade-check", exact=True)).to_be_attached()
-            for label in ("淡入测试 83", "调用工具 · fade-check"):
+            conversation_rows.extend([
+                {**message(84), "kind": "model_request", "data": {"index": 7, "outcome": "forwarded",
+                    "stop_reason": "tool_call", "elapsed_ms": 1250}},
+                {**message(87), "kind": "tool_call", "data": {"name": "fade-check", "call_id": "read-1"}},
+                {**message(88), "kind": "tool_call", "data": {"name": "qa_market", "call_id": "market-1"}},
+            ])
+            card = log.locator("ol > li").filter(has_text="模型请求 #7")
+            expect(card.get_by_text("调用工具 · fade-check", exact=True)).to_be_visible()
+            expect(card.get_by_text("暂未返回结果", exact=True)).to_have_count(2)
+            for label in ("淡入测试 83", "模型请求 #7"):
                 page.wait_for_function("label => window.arrivals[label]?.includes(1)", arg=label)
-                assert page.evaluate("label => window.arrivals[label][0] < 1", label)
+                assert page.evaluate("label => window.arrivals[label][0] < 0.2", label)
+            conversation_rows.extend([
+                {**message(89), "kind": "tool_result", "data": {"text": "行情工具的错误详情", "failed": True,
+                    "call_id": "market-1"}},
+                {**message(90), "kind": "tool_result", "data": {"text": "<path>/workspace/evidence.json</path>",
+                    "failed": False, "call_id": "read-1"}},
+            ])
+            tools = card.get_by_role("list", name="工具执行").get_by_role("listitem")
+            expect(tools.filter(has_text="fade-check").get_by_text("已读取本轮证据", exact=True)).to_be_visible()
+            assert page.evaluate("window.arrivals['工具执行失败'].some(value => value < 0.2)")
+            tools.filter(has_text="qa_market").get_by_text("工具执行失败", exact=True).click()
+            expect(card.get_by_text("行情工具的错误详情", exact=True)).to_be_visible()
             conversation_rows.append(message(85, "reviewer"))
             page.get_by_role("tab", name="独立复核员", exact=True).click()
             expect(page.get_by_text("淡入测试 85", exact=True)).to_be_visible()

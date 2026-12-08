@@ -39,4 +39,4 @@
 | 因子中心与回测依据 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 使用原有字段和弹窗查看版本、参数、计算结果和发布确认。 |
 | 宏观日历与设置 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx` | 通过原有卡片和字段查询日历，查看逐来源观测与覆盖状态。 |
 | 小组策略草稿和启用确认 | `components/display_card/container.tsx`、`network_form_modal.jsx` | 复用卡片、HeroUI 按钮和模板弹窗，登记精确版本、打开回测及确认启用。 |
-| 小组对话 · 新消息入场 | `layout.jsx` 的 Framer Motion 淡入 | 沿用模板透明度过渡，实时追加的对话和工具记录依次淡入，尊重减少动态效果偏好。 |
+| 小组对话 · 新消息入场 | `layout.jsx` 的 Framer Motion 淡入 | 沿用模板透明度过渡，实时追加的对话和工具记录依次淡入，尊重减少动态效果偏好。模型请求与关联工具调用、结果复用消息气泡样式合并显示，明细按需展开。 |

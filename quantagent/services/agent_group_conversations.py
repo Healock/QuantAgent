@@ -8,6 +8,7 @@ from quantagent.models import AgentGroupConversationEvent, AgentGroupResearch
 from quantagent.services.agent_group_chat import active_role_chat, chat_states
 from quantagent.services.agent_group_contract import utc
 from quantagent.services.agent_tool_mcp import logical_tool_name
+from quantagent.services.dsh_live_reply import clear_reply, finish_message, live_reply
 from quantagent.services.deepseek_harness import DeepSeekHarness, HarnessEvent, Role, role_session_id
 
 FRAMEWORKS = ({"id": "dsh", "name": "DeepSeek Harness (DSH)", "status": "pending_worker"},)
@@ -43,6 +44,10 @@ async def record_conversation_event(group_id: UUID, meeting_id: UUID, event: Har
         await AgentGroupConversationEvent.create(
             group_id=group_id, meeting_id=meeting_id, role=role.value, kind=kind, data=data
         )
+        if kind == "message":
+            finish_message((group_id, meeting_id, role), data["text"])
+        elif kind == "status" and data["status"] == "idle":
+            clear_reply((group_id, meeting_id, role))
 
 
 async def collect_conversation_events(harness: DeepSeekHarness, meeting_id: UUID) -> None:
@@ -112,7 +117,8 @@ TIMELINE_PAGE_SIZE = 80
 
 
 async def role_timeline(group_id: UUID, role: Role, *, work_id: UUID | None = None, before: int | None = None):
-    """A member's durable public events, independent of which work is currently active."""
+    """A member's durable public events and the current reply preview."""
+    snapshot = live_reply(group_id, role, work_id) if before is None else None
     events = AgentGroupConversationEvent.filter(group_id=group_id, role=role.value)
     if work_id is not None:
         events = events.filter(meeting_id=work_id)
@@ -141,6 +147,13 @@ async def role_timeline(group_id: UUID, role: Role, *, work_id: UUID | None = No
                 data = {**data, "diagnostic": stage["diagnostic"], "initial_complete": "initial" in stage}
         result.append({"id": str(row.id), "role": row.role, "work_id": str(row.meeting_id), "kind": row.kind,
                        "at": utc(row.created_at), "data": data})
-    return {"events": result, "older_before": str(rows[-1].id) if len(page) > TIMELINE_PAGE_SIZE else None,
+    preview = None
+    if snapshot:
+        draft, started_at = snapshot
+        # A final message may have committed while this request was awaiting the database.
+        if not any(event["kind"] == "message" and event["work_id"] == draft["work_id"]
+                   and event["at"] >= started_at for event in result):
+            preview = draft
+    return {"events": result, **({"preview": preview} if preview else {}), "older_before": str(rows[-1].id) if len(page) > TIMELINE_PAGE_SIZE else None,
             "live": active, "works": {str(id): {"kind": row.work_kind, "status": row.status, "as_of": utc(row.as_of)}
                                      for id, row in works.items()}}

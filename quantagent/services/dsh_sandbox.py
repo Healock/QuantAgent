@@ -22,6 +22,7 @@ from quantagent.services.agent_group_contract import GroupError, digest
 from quantagent.services.agent_group_tool_errors import ToolRejection, invalid_arguments
 from quantagent.services.agent_tool_mcp import DSH_MCP_TOOLS, mount_mcp
 from quantagent.services.deepseek_harness import DeepSeekHarness, Role
+from quantagent.services.dsh_live_reply import clear_reply, public_text, start_reply, thinking_event
 from quantagent.services.dsh_model_metrics import ModelRequestMetrics, ModelSSEMetrics
 from quantagent.services.secret_box import decrypt_secret
 
@@ -130,7 +131,8 @@ def _model_request(body: dict, target: Destination, budget: int, tool_names=froz
 def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                on_diagnostic: Callable[[str | None], None] = lambda _code: None, *, tools=None, budget=None,
                on_request=lambda _metrics: None, on_stream=lambda: None,
-               on_finished=lambda _metrics, _elapsed, _outcome: None, persist_metrics=None):
+               on_finished=lambda _metrics, _elapsed, _outcome: None, persist_metrics=None,
+               reply_scope=lambda: None):
     budget = output_budget(target.protocol) if budget is None else budget
     app = web.Application(client_max_size=256 * 1024)  # Workspace and MCP tools keep their existing limit.
     lock = asyncio.Lock()
@@ -179,7 +181,17 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
         remaining -= 1
         metrics = ModelRequestMetrics(10 - remaining, requested, request_bytes=len(raw))
         del raw
-        meter = ModelSSEMetrics(target.protocol, metrics)
+        scope = reply_scope()
+        preview = None
+
+        def append_public_text(event):
+            if preview:
+                if thinking_event(target.protocol, event):
+                    preview.thinking = True
+                for text in public_text(target.protocol, event):
+                    preview.append(text)
+
+        meter = ModelSSEMetrics(target.protocol, metrics, append_public_text)
         outcome = "DSH_MODEL_STREAM_INTERRUPTED"
         on_request(metrics)
         try:
@@ -204,10 +216,12 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                         return web.json_response({"error": {"message": "Model request failed"}},
                                                  status=res.status_code if 400 <= res.status_code < 500 else 502)
                     on_stream()
+                    if scope:
+                        preview = start_reply(scope, key)
                     output = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
                     await output.prepare(request)
                     size = 0
-                    async for chunk in res.aiter_bytes(chunk_size=4096):
+                    async for chunk in res.aiter_bytes():
                         size += len(chunk)
                         if size > 4 * 1024 * 1024:
                             outcome = "DSH_MODEL_STREAM_LIMIT"
@@ -218,6 +232,8 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                         meter.feed(chunk)
                         await output.write(chunk)
                     meter.finish()
+                    if preview:
+                        preview.done = True
                     await output.write_eof()
                     on_diagnostic(None)
                     outcome = "forwarded"
@@ -232,6 +248,8 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                     return output
                 return web.json_response({"error": {"message": "Model endpoint unavailable"}}, status=502)
         finally:
+            if preview and (outcome != "forwarded" or not preview.text):
+                clear_reply(scope, preview)
             await record_request(metrics, started, outcome)
 
     if tools:
@@ -333,7 +351,9 @@ async def role_sandbox(group_id: UUID, role: Role, route: dict, system: str, evi
                     log.warning("Could not save DSH model request group=%s work=%s role=%s", group_id, work_id, role.value)
 
             runner = web.AppRunner(broker_app(target, key, client, capture_diagnostic, tools=tools, budget=budget,
-                on_request=requested, on_stream=streaming, on_finished=finished, persist_metrics=persist), access_log=None,
+                on_request=requested, on_stream=streaming, on_finished=finished, persist_metrics=persist,
+                reply_scope=lambda: (group_id, harness.model_work_id, role) if harness and harness.model_work_id else None),
+                access_log=None,
                                    handler_cancellation=True, shutdown_timeout=3)
             await runner.setup()
             try:
@@ -357,6 +377,7 @@ async def role_sandbox(group_id: UUID, role: Role, route: dict, system: str, evi
             finally:
                 try:
                     if harness:
+                        clear_reply((group_id, harness.model_work_id, role))
                         await harness.close()
                 finally:
                     # Clean up this exact role even if its attached client was interrupted.

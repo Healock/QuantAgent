@@ -129,6 +129,7 @@ def exercise(url):
         meeting_requests = []
         meeting_summary = None
         conversation_rows = []
+        conversation_previews = {}
         chat_states = {}
         chat_requests = []
         active_items = []
@@ -288,7 +289,8 @@ def exercise(url):
                 state = chat_states.get(role)
                 live = {"work_id": "test-meeting", "state": state} if state and work in {None, "test-meeting"} else None
                 return route.fulfill(json={"status": "success", "data": {"events": rows[-80:], "live": live,
-                    "older_before": cursor, "works": metadata}})
+                    "older_before": cursor, "works": metadata,
+                    **({"preview": conversation_previews[role]} if role in conversation_previews and not params.get("before") else {})}})
             if request.method == "GET" and path == "/api/agent-groups/group-1/conversation":
                 params = parse_qs(urlsplit(request.url).query)
                 if params.get("work") == ["direct-1"]:
@@ -942,7 +944,7 @@ def exercise(url):
         expect(beta.get_by_role("region", name="研究证据").get_by_text("截点之后")).to_be_visible()
         assert beta.evaluate("document.documentElement.scrollWidth === window.innerWidth")
         beta.close()
-        exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows)
+        exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows, conversation_previews)
         exercise_model_settings(browser, url, fixture, errors)
         exercise_system_logs(browser, url, fixture, errors)
         exercise_login(browser, url, errors)
@@ -951,7 +953,7 @@ def exercise(url):
         browser.close()
 
 
-def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows):
+def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows, conversation_previews):
     def message(index, role="researcher"):
         return {"id": str(index), "role": role, "at": "2026-12-05T00:00:05Z", "kind": "message",
                 "data": {"text": f"淡入测试 {index}"}}
@@ -1008,6 +1010,18 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             assert page.evaluate("window.arrivals['工具执行失败'].some(value => value < 0.2)")
             tools.filter(has_text="qa_market").get_by_text("工具执行失败", exact=True).click()
             expect(card.get_by_text("行情工具的错误详情", exact=True)).to_be_visible()
+            draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:06Z", "text": "", "thinking": True}
+            conversation_previews["researcher"] = draft
+            preview = log.get_by_label("实时回复")
+            expect(preview.get_by_text("思考中", exact=True)).to_be_visible()
+            draft.update(text="我先核对行情", thinking=False)
+            expect(preview.get_by_text("我先核对行情", exact=True)).to_be_visible()
+            draft["text"] += "，然后复查新闻。"
+            expect(preview.get_by_text("我先核对行情，然后复查新闻。", exact=True)).to_be_visible()
+            conversation_rows.append({**message(91), "data": {"text": draft["text"]}})
+            conversation_previews.clear()
+            expect(preview).to_have_count(0)
+            expect(log.get_by_text(draft["text"], exact=True)).to_have_count(1)
             conversation_rows.append(message(85, "reviewer"))
             page.get_by_role("tab", name="独立复核员", exact=True).click()
             expect(page.get_by_text("淡入测试 85", exact=True)).to_be_visible()

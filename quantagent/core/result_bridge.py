@@ -8,12 +8,12 @@ from typing import Any, Dict
 
 import redis.asyncio as redis
 
+from quantagent.models.agent_group import AgentGroupBinding
+
 from quantagent.models.bot_event_log import BotEventLog
 from quantagent.models.bot_instance import BotInstance, BotStatus
 from quantagent.models.bot_token_usage import BotTokenUsage
-from quantagent.models.trade_log import TradeLog, TradeResult
 from quantagent.services.agent_tools import run_agent_code_with_audit
-from quantagent.services.paper_account import record_paper_trade
 from quantagent.models.bot_strategy import BacktestStatus, BotStrategy, BotStrategyVersion
 from quantagent.services.python_strategy_runtime import read_strategy_artifact, source_hash
 from quantagent.services.strategy_sdk_contract import strategy_sdk_contract
@@ -44,6 +44,10 @@ class ResultBridge:
         self._stop = asyncio.Event()
 
     async def run(self):
+        if os.getenv("QUANTAGENT_RESULT_BRIDGE_ENABLED", "true").lower() != "true":
+            logger.info("Bot result bridge disabled by QUANTAGENT_RESULT_BRIDGE_ENABLED.")
+            return
+
         while not self._stop.is_set():
             try:
                 await self._drain_once()
@@ -81,7 +85,10 @@ class ResultBridge:
             await BotEventLog.create(id=uuid.uuid4(), bot=bot, event_type=event_type, payload=event)
             logger.info("Bot %s emitted %s event.", bot.id, event_type)
             if event_type == "signal":
-                await self._record_simulated_trade(bot, event)
+                await self._record_legacy_signal_block(bot, event)
+                continue
+            if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+                continue  # Legacy results are recorded above but cannot drive a group Bot.
             if event_type == "token_usage":
                 await self._record_token_usage(bot, event)
             if event_type == "strategy_revision_proposal":
@@ -107,97 +114,14 @@ class ResultBridge:
             pass
         return {"type": "unknown", "payload": {"raw": raw}}
 
-    async def _record_simulated_trade(self, bot: BotInstance, event: Dict[str, Any]):
-        mode = bot.mode.value if hasattr(bot.mode, "value") else bot.mode
-        if mode != "SIMULATION":
-            return
-
+    async def _record_legacy_signal_block(self, bot: BotInstance, event: Dict[str, Any]):
         payload = event.get("payload") or {}
-        action = str(payload.get("action", "")).upper()
-        if action not in {"BUY", "SELL"}:
+        if not isinstance(payload, dict) or str(payload.get("action", "")).upper() not in {"BUY", "SELL"}:
             return
-
-        price = payload.get("price")
-        if price is None:
-            logger.warning("Signal for bot %s has no price; trade log skipped.", bot.id)
-            return
-
-        symbol = str(payload.get("symbol") or "UNKNOWN").replace("/", "_")
-        direction = "LONG" if action == "BUY" else "SHORT"
-        try:
-            entry_price = Decimal(str(price))
-        except Exception:
-            logger.warning("Signal for bot %s has invalid price %s; trade log skipped.", bot.id, price)
-            return
-
-        trade = await TradeLog.create(
-            id=uuid.uuid4(),
-            bot=bot,
-            symbol=symbol,
-            direction=direction,
-            entry_price=entry_price,
-            exit_price=None,
-            pnl_percent=None,
-            result=TradeResult.PENDING,
-            reasoning=str(payload.get("reasoning") or ""),
-            market_context={
-                "source": "signal",
-                "event_id": event.get("id"),
-                "action": action,
-                "amount": payload.get("amount"),
-                "confidence": payload.get("confidence"),
-                "mode": mode,
-            },
-            indicators={
-                "strategy": payload.get("strategy") or {},
-            },
-        )
-        try:
-            amount = Decimal(str(payload.get("amount") or 0))
-        except Exception:
-            amount = Decimal("0")
-        if amount > 0:
-            await record_paper_trade(
-                bot=bot,
-                trade=trade,
-                side=action,
-                symbol=symbol,
-                quantity=amount,
-                price=entry_price,
-                metadata={"event_id": event.get("id"), "confidence": payload.get("confidence")},
-            )
-            await BotEventLog.create(
-                id=uuid.uuid4(),
-                bot=bot,
-                event_type="paper_ledger_entry",
-                payload={
-                    "trade_id": str(trade.id),
-                    "symbol": symbol,
-                    "side": action,
-                    "quantity": str(amount),
-                    "price": str(entry_price),
-                    "source_event_id": event.get("id"),
-                },
-            )
         await BotEventLog.create(
-            id=uuid.uuid4(),
-            bot=bot,
-            event_type="trade_created",
-            payload={
-                "trade_id": str(trade.id),
-                "symbol": symbol,
-                "direction": direction,
-                "entry_price": str(entry_price),
-                "source_event_id": event.get("id"),
-            },
+            bot=bot, event_type="legacy_signal_blocked",
+            payload={"reason": "LEGACY_SIGNAL_REQUIRES_PLATFORM_REGISTRATION", "source_event_id": event.get("id")},
         )
-        await BotEventLog.create(
-            id=uuid.uuid4(),
-            bot=bot,
-            event_type="pnl_updated",
-            payload={"trade_id": str(trade.id), "status": "PENDING", "reason": "PnL will update from latest tick prices."},
-        )
-        logger.info("Recorded simulated %s trade for bot %s on %s at %s.", direction, bot.id, symbol, entry_price)
 
     async def _record_token_usage(self, bot: BotInstance, event: Dict[str, Any]):
         payload = event.get("payload") or {}

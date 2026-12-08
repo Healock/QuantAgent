@@ -3,31 +3,41 @@ import datetime
 import logging
 import traceback
 from collections import deque
-from typing import Deque, List
+from typing import Callable, Deque
+from uuid import uuid4
 
 from fastapi import WebSocket
 
 
 class LogBroadcaster:
     def __init__(self, max_entries: int = 500):
-        self.active_connections: List[WebSocket] = []
+        self.active_connections: dict[WebSocket, Callable[[], bool] | None] = {}
         self.entries: Deque[dict] = deque(maxlen=max_entries)
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket, authorized: Callable[[], bool] | None = None):
         await websocket.accept()
-        self.active_connections.append(websocket)
+        self.active_connections[websocket] = authorized
 
     def disconnect(self, websocket: WebSocket):
-        if websocket in self.active_connections:
-            self.active_connections.remove(websocket)
+        self.active_connections.pop(websocket, None)
 
     def history(self, limit: int = 200) -> list[dict]:
         limit = max(1, min(limit, len(self.entries), 500))
         return list(self.entries)[-limit:]
 
+    def live_batch(self, after: str | None) -> dict:
+        entries = list(self.entries)
+        cursor = entries[-1]["id"] if entries else None
+        if after:
+            for index, entry in enumerate(entries):
+                if entry["id"] == after:
+                    return {"entries": entries[index + 1:][-300:], "cursor": cursor, "reset": False}
+        return {"entries": entries[-50:], "cursor": cursor, "reset": True}
+
     def ingest(self, level: str, module: str, msg: str, traceback_str: str = "") -> dict:
         log_entry = {
-            "time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "id": uuid4().hex,
+            "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds"),
             "level": level.upper(),
             "module": module,
             "msg": msg,
@@ -38,9 +48,10 @@ class LogBroadcaster:
 
     async def broadcast_entry(self, log_entry: dict):
         stale_connections: list[WebSocket] = []
-        for connection in self.active_connections:
+        for connection, authorized in tuple(self.active_connections.items()):
             try:
-                await connection.send_json(log_entry)
+                if authorized is None or authorized():
+                    await connection.send_json(log_entry)
             except Exception:
                 stale_connections.append(connection)
 
@@ -89,5 +100,6 @@ def configure_engine_logging():
         _handler.setLevel(logging.INFO)
         root_logger.addHandler(_handler)
 
+    # API middleware publishes sanitized access logs; keep the raw Uvicorn access log quiet.
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("quantagent").info("QuantAgent engine logging bridge is active.")

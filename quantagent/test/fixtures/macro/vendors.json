@@ -1,0 +1,4 @@
+{
+  "te": {"CalendarId":"77","Date":"2025-02-07T13:30:00","Country":"United States","Category":"Non Farm Payrolls","Event":"Non-Farm Payrolls","ReferenceDate":"2025-01-31T00:00:00","Actual":"143K","Previous":"307K","Revised":"256K","Forecast":"170K","Unit":"Jobs","DateSpan":"0","LastUpdate":"2025-02-07T13:32:00.567"},
+  "okx": {"calendarId":"88","date":"1738935000000","region":"United States","category":"Non Farm Payrolls","event":"Non-Farm Payrolls","refDate":"1738281600000","actual":"143K","previous":"307K","prevInitial":"256K","forecast":"170K","unit":"Jobs","dateSpan":"0","uTime":"1738935120567"}
+}

@@ -89,6 +89,7 @@ def serialize_news_profile(profile: NewsProfile) -> dict[str, Any]:
 
 def serialize_news_event(event: NewsEvent) -> dict[str, Any]:
     raw_payload = event.raw_payload or {}
+    observed_at = getattr(event, "created_at", None)
     return {
         "id": str(event.id),
         "profile_id": str(event.profile_id) if event.profile_id else None,
@@ -97,6 +98,7 @@ def serialize_news_event(event: NewsEvent) -> dict[str, Any]:
         "source": event.source,
         "event_source_type": raw_payload.get("event_source_type") or raw_payload.get("mode") or "unknown",
         "published_at": event.published_at.isoformat() if event.published_at else None,
+        "first_observed_at": observed_at.isoformat() if observed_at else None,
         "summary": event.summary,
         "sentiment": event.sentiment,
         "tags": event.tags or [],
@@ -162,6 +164,7 @@ async def news_context_for_bot(
     symbol: str | None = None,
     limit: int = 8,
     up_to: datetime | None = None,
+    observed_up_to: datetime | None = None,
 ) -> dict[str, Any]:
     profile = await resolve_news_profile(getattr(bot, "news_config", None))
     if not profile:
@@ -170,6 +173,8 @@ async def news_context_for_bot(
     query = NewsEvent.filter(profile=profile, symbol=selected_symbol)
     if up_to:
         query = query.filter(published_at__lte=up_to.replace(tzinfo=None))
+    if observed_up_to:
+        query = query.filter(created_at__lte=observed_up_to)
     rows = await query.order_by("-published_at").limit(limit)
     return {
         "profile": serialize_news_profile(profile),

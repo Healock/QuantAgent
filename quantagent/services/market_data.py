@@ -14,6 +14,7 @@ import redis.asyncio as redis
 from tortoise import connections
 
 from quantagent.models.bot_event_log import BotEventLog
+from quantagent.models.agent_group import AgentGroupBinding
 from quantagent.models.bot_instance import BotInstance, BotMode, BotStatus
 from quantagent.models.bot_strategy import BotStrategy, StrategyStatus
 from quantagent.models.market_candle import MarketCandle
@@ -105,7 +106,10 @@ class CryptoMarketDataService:
 
         bot_contexts: list[tuple[BotInstance, BotStrategy, Any, dict[str, Any]]] = []
         symbols: set[str] = set()
+        group_bots = set(await AgentGroupBinding.all().values_list("bot_id", flat=True))
         for bot in bots:
+            if bot.id in group_bots:
+                continue
             strategy = await BotStrategy.filter(
                 bot=bot,
                 is_active=True,
@@ -118,7 +122,7 @@ class CryptoMarketDataService:
                 continue
             strategy_json = version.strategy_json or {}
             strategy_symbols = strategy_json.get("symbols") or bot.allowed_symbols or []
-            if getattr(version, "source_language", "json_dsl") == "python":
+            if getattr(version, "source_language", "json_dsl") in {"python", "factor_dsl"}:
                 strategy_symbols = version.symbols or bot.allowed_symbols or []
             for symbol in strategy_symbols:
                 symbols.add(normalize_symbol(symbol))
@@ -164,7 +168,7 @@ class CryptoMarketDataService:
                 if not candles:
                     continue
                 for bot, strategy, version, strategy_json in ccxt_contexts:
-                    raw_symbols = version.symbols if getattr(version, "source_language", "json_dsl") == "python" else strategy_json.get("symbols")
+                    raw_symbols = version.symbols if getattr(version, "source_language", "json_dsl") in {"python", "factor_dsl"} else strategy_json.get("symbols")
                     strategy_symbols = {normalize_symbol(item) for item in (raw_symbols or bot.allowed_symbols or [])}
                     if symbol not in strategy_symbols:
                         continue
@@ -224,9 +228,11 @@ class CryptoMarketDataService:
         candles: list[Candle],
         resolved_trigger: dict[str, Any] | None = None,
     ):
+        if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+            return
         if resolved_trigger is not None:
             trigger = resolved_trigger
-        elif getattr(version, "source_language", "json_dsl") == "python":
+        elif getattr(version, "source_language", "json_dsl") in {"python", "factor_dsl"}:
             trigger = await evaluate_python_strategy_trigger(candles, version, bot.risk_config or {})
         else:
             trigger = evaluate_strategy_trigger(candles, strategy_json)
@@ -289,7 +295,7 @@ class CryptoMarketDataService:
         strategy_json: dict[str, Any],
         config: dict[str, Any],
     ) -> None:
-        raw_symbols = version.symbols if getattr(version, "source_language", "json_dsl") == "python" else strategy_json.get("symbols")
+        raw_symbols = version.symbols if getattr(version, "source_language", "json_dsl") in {"python", "factor_dsl"} else strategy_json.get("symbols")
         symbols = [config.get("symbol")] if config.get("symbol") else (raw_symbols or bot.allowed_symbols or ["ETH_USDT"])
         symbol = normalize_symbol(str(symbols[0]))
         timeframe = str(config.get("timeframe") or strategy_json.get("timeframe") or "1h")
@@ -392,7 +398,7 @@ class CryptoMarketDataService:
             )
         end_cursor = cursor + steps
         python_triggers: dict[str, dict[str, Any]] = {}
-        if getattr(version, "source_language", "json_dsl") == "python":
+        if getattr(version, "source_language", "json_dsl") in {"python", "factor_dsl"}:
             signal_result = await execute_python_signal_window(
                 version.source_code or "",
                 candles[:end_cursor],
@@ -422,7 +428,7 @@ class CryptoMarketDataService:
                 await release_mock_news(news_profile, selected_symbol, visible[-1].time, max_events=max_events)
             previous_count = len(self._last_triggered)
             resolved_trigger = python_triggers.get(visible[-1].time.isoformat()) if python_triggers else None
-            if getattr(version, "source_language", "json_dsl") != "python" or resolved_trigger:
+            if getattr(version, "source_language", "json_dsl") not in {"python", "factor_dsl"} or resolved_trigger:
                 await self._maybe_trigger_bot(
                     bot,
                     strategy,

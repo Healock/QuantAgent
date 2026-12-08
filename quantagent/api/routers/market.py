@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from quantagent.models.bot_event_log import BotEventLog
+from quantagent.models.agent_group import AgentGroupBinding
 from quantagent.models.bot_instance import BotInstance, BotStatus
 from quantagent.models.market_candle import MarketCandle
 from quantagent.models.trade_log import TradeLog
@@ -232,6 +233,8 @@ async def reset_mock_market(payload: MockResetPayload):
         bot = await BotInstance.get_or_none(id=payload.bot_id)
         if not bot:
             raise HTTPException(status_code=404, detail="Bot not found")
+    if bot and await AgentGroupBinding.filter(bot_id=bot.id).exists():
+        raise HTTPException(409, "The group replay clock is persistent and cannot be reset.")
     result = await market_data_service.reset_mock_cursor(
         bot=bot,
         symbol=payload.symbol,
@@ -254,6 +257,8 @@ async def advance_mock_market(payload: MockAdvancePayload):
     bot = await BotInstance.get_or_none(id=payload.bot_id)
     if not bot:
         raise HTTPException(status_code=404, detail="Bot not found")
+    if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+        raise HTTPException(409, "Group Mock replay advances through the group worker.")
     try:
         result = await market_data_service.advance_mock_market(
             bot=bot,

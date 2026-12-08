@@ -12,7 +12,10 @@ from quantagent.core.tortoise_config import TORTOISE_ORM
 from quantagent.api.routers.models import ensure_builtin_model_data
 from quantagent.services.data_sources import ensure_builtin_data_sources
 from quantagent.services.news_context import ensure_builtin_news_profiles
+from quantagent.services.gate_book_archive import archive_maintenance, collect_books, configured_pairs
 from quantagent.services.market_data import market_data_service
+from quantagent.services.macro_archive import start_macro_archive, stop_macro_archive
+from quantagent.services.agent_group_service import run_service as run_agent_groups
 from quantagent.api.routers.market import ensure_bot_display_colors
 from quantagent.services.plugin.manager import plugin_manager
 from quantagent.models.exchange import ExchangeAdapter
@@ -64,6 +67,33 @@ async def start_result_bridge():
 async def start_market_data_service():
     app.state.market_data_task = asyncio.create_task(market_data_service.run())
     logger.info("Market data service started.")
+
+
+async def start_agent_group_service():
+    app.state.agent_group_task = asyncio.create_task(run_agent_groups())
+
+
+async def stop_agent_group_service():
+    task = getattr(app.state, "agent_group_task", None)
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+async def start_gate_research_archive():
+    app.state.gate_research_tasks = [asyncio.create_task(archive_maintenance())]
+    if pairs := configured_pairs():
+        app.state.gate_research_tasks.append(asyncio.create_task(collect_books(pairs)))
+
+
+async def stop_gate_research_archive():
+    tasks = getattr(app.state, "gate_research_tasks", [])
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def init_model_registry():
@@ -366,8 +396,14 @@ else:
 app.router.on_startup.append(init_model_registry)
 app.router.on_startup.append(start_result_bridge)
 app.router.on_startup.append(start_market_data_service)
+app.router.on_startup.append(start_agent_group_service)
+app.router.on_startup.append(start_macro_archive)
+app.router.on_startup.append(start_gate_research_archive)
 app.router.on_shutdown.append(stop_result_bridge)
 app.router.on_shutdown.append(stop_market_data_service)
+app.router.on_shutdown.append(stop_agent_group_service)
+app.router.on_shutdown.append(stop_macro_archive)
+app.router.on_shutdown.append(stop_gate_research_archive)
 
 
 if __name__ == "__main__":

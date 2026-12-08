@@ -18,6 +18,12 @@ from tortoise.exceptions import IntegrityError
 from quantagent.api.routers.config import BasicEnvSettings
 from quantagent.core.bot_manager import bot_manager
 from quantagent.models.bot_event_log import BotEventLog
+from tortoise.transactions import in_transaction
+
+from quantagent.models.agent_group import AgentGroupBinding, AgentGroupRun
+from quantagent.services.agent_group_contract import resolve_roles
+from quantagent.services.agent_group_paper import assert_flat
+from quantagent.services.agent_group_service import configuration as group_configuration
 from quantagent.models.bot_instance import BotInstance, BotMode, BotStatus, LiveGateStatus
 from quantagent.models.bot_strategy import BacktestRun, BacktestStatus, BotStrategy, BotStrategyVersion, StrategyStatus
 from quantagent.models.bot_token_usage import BotTokenUsage
@@ -1257,9 +1263,28 @@ async def get_bot(bot_id: str):
     return {"status": "success", "data": data}
 
 
+async def _with_locked_bot(bot_id: str, operation, *args):
+    async with in_transaction():
+        bot = await BotInstance.select_for_update().get_or_none(id=bot_id)
+        if not bot:
+            raise HTTPException(404, "Bot not found.")
+        try:
+            return await operation(bot, *args)
+        except HTTPException as exc:
+            # Existing lifecycle operations persist their error status before an HTTP failure.
+            failure = exc
+    raise failure
+
+
 @router.put("/{bot_id}")
 async def update_bot(bot_id: str, payload: BotPayload, restart_if_running: bool = False):
-    bot = await _get_bot_or_404(bot_id)
+    return await _with_locked_bot(bot_id, _update_locked_bot, payload, restart_if_running)
+
+
+async def _update_locked_bot(bot: BotInstance, payload: BotPayload, restart_if_running: bool):
+    bot_id = str(bot.id)
+    if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+        raise HTTPException(409, "Stop, flatten and unbind the group Bot before changing its configuration.")
     status = bot.status.value if hasattr(bot.status, "value") else bot.status
     was_running = status == BotStatus.RUNNING.value
     if was_running and not restart_if_running:
@@ -1521,7 +1546,12 @@ async def list_bot_fills(bot_id: str):
 
 @router.delete("/{bot_id}")
 async def delete_bot(bot_id: str):
-    bot = await _get_bot_or_404(bot_id)
+    return await _with_locked_bot(bot_id, _delete_locked_bot)
+
+
+async def _delete_locked_bot(bot: BotInstance):
+    if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+        raise HTTPException(409, "Unbind the group Bot before deleting it.")
     status = bot.status.value if hasattr(bot.status, "value") else bot.status
     if status == BotStatus.RUNNING.value:
         bot_manager.stop_bot(str(bot.id))
@@ -1531,7 +1561,10 @@ async def delete_bot(bot_id: str):
 
 @router.post("/{bot_id}/start")
 async def start_bot(bot_id: str):
-    bot = await _get_bot_or_404(bot_id)
+    return await _with_locked_bot(bot_id, _start_locked_bot)
+
+
+async def _start_locked_bot(bot: BotInstance):
     mode = bot.mode.value if hasattr(bot.mode, "value") else bot.mode
     if mode == BotMode.LIVE.value:
         raise HTTPException(
@@ -1541,6 +1574,22 @@ async def start_bot(bot_id: str):
     status = bot.status.value if hasattr(bot.status, "value") else bot.status
     if status == BotStatus.RUNNING.value:
         return {"status": "success", "message": "Bot is already running", "data": await _serialize_bot_async(bot)}
+
+    binding = await AgentGroupBinding.get_or_none(bot_id=bot.id).prefetch_related("group")
+    if binding:
+        if bot.mode != BotMode.SIMULATION:
+            raise HTTPException(409, "Group Bots can run only in simulation.")
+        try:
+            await group_configuration(bot)
+            await resolve_roles(binding.group.roles)
+            if not await AgentGroupRun.filter(bot_ref=bot.id, status="OPEN").exists():
+                await assert_flat(bot.id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        bot.status = BotStatus.RUNNING
+        await bot.save(update_fields=["status", "updated_at"])
+        await _record_event(bot, "agent_group_bot_started", {"group_id": str(binding.group_id)})
+        return {"status": "success", "data": await _serialize_bot_async(bot)}
 
     redis_url = BasicEnvSettings().REDIS_URL
     active_strategy = await _active_strategy_summary(bot)
@@ -1604,7 +1653,18 @@ async def start_bot(bot_id: str):
 
 @router.post("/{bot_id}/stop")
 async def stop_bot(bot_id: str):
-    bot = await _get_bot_or_404(bot_id)
+    return await _with_locked_bot(bot_id, _stop_locked_bot)
+
+
+async def _stop_locked_bot(bot: BotInstance):
+    if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+        bot.status = BotStatus.STOPPED
+        await bot.save(update_fields=["status", "updated_at"])
+        await AgentGroupRun.filter(bot_ref=bot.id, status__in=["QUEUED", "ANALYZING", "READY"]).update(
+            status="BLOCKED", reason="BOT_STOPPED"
+        )
+        await _record_event(bot, "agent_group_bot_stopped", {"protection_remains_active": True})
+        return {"status": "success", "data": await _serialize_bot_async(bot)}
     success, message = bot_manager.stop_bot(str(bot.id))
     if not success:
         raise HTTPException(status_code=500, detail=message)
@@ -1628,6 +1688,8 @@ async def control_bot(bot_id: str, payload: BotAction):
 @router.post("/{bot_id}/tick")
 async def enqueue_tick(bot_id: str, payload: TickPayload):
     bot = await _get_bot_or_404(bot_id)
+    if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+        raise HTTPException(409, "Group Bots use their own closed-bar feed, not manual ticks.")
     status = bot.status.value if hasattr(bot.status, "value") else bot.status
     if status != BotStatus.RUNNING.value:
         raise HTTPException(status_code=400, detail="Bot must be running before sending ticks")
@@ -1648,6 +1710,8 @@ async def enqueue_tick(bot_id: str, payload: TickPayload):
 @router.post("/{bot_id}/chat")
 async def chat_with_bot(bot_id: str, payload: ChatPayload):
     bot = await _get_bot_or_404(bot_id)
+    if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+        raise HTTPException(409, "Legacy sandbox chat is not available for a group Bot.")
     status = bot.status.value if hasattr(bot.status, "value") else bot.status
     if status != BotStatus.RUNNING.value:
         raise HTTPException(status_code=400, detail="Bot must be running before chat")
@@ -2024,6 +2088,8 @@ async def generate_bot_strategy(bot_id: str):
 @router.post("/{bot_id}/strategies/generate-python")
 async def generate_bot_python_strategy(bot_id: str):
     bot = await _get_bot_or_404(bot_id)
+    if await AgentGroupBinding.filter(bot_id=bot.id).exists():
+        raise HTTPException(409, "Legacy sandbox authoring is not available for a group Bot.")
     status = bot.status.value if hasattr(bot.status, "value") else bot.status
     if status != BotStatus.RUNNING.value:
         raise HTTPException(status_code=400, detail="Start the bot first. Strategy generation now runs inside the OpenClaw sandbox.")
@@ -2166,6 +2232,8 @@ async def activate_bot_strategy(bot_id: str, strategy_id: str):
     if mode == BotMode.LIVE.value:
         raise HTTPException(status_code=400, detail="LIVE strategy activation is blocked until the contract research workflow is explicitly approved.")
     version = await latest_strategy_version(strategy)
+    if version and (version.strategy_json or {}).get("execution_contract") == "frozen_ohlcv_v1":
+        raise HTTPException(409, "Activate the exact strategy version and passing backtest in the strategy workbench.")
     backtest = await latest_backtest_for_bot_source(bot, version)
     if not backtest:
         backtest = await run_backtest_for_strategy(bot, strategy, version, BacktestOptions(limit=5000, walk_forward=True))

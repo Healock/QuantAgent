@@ -27,6 +27,7 @@ class StrategyMeta:
     indicators: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
     parameters: dict[str, Any] = field(default_factory=dict)
+    factor_dependencies: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,11 @@ class StrategyContext:
     index: int
     risk: RiskProfile
     ta: Any
+    factors: Any = field(default_factory=dict)
+    parameters: Any = field(default_factory=dict)
+
+    def factor(self, alias: str, output: str = "value") -> float | bool | None:
+        return self.factors[alias][output]
 
     @property
     def current(self) -> Any:

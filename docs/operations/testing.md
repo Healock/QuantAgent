@@ -19,11 +19,15 @@ pytest
 ## 前端
 
 ```powershell
-cd frontend
+cd frontend-next
+npm run build
+npm test
+
+cd ../frontend-legacy
 npm test
 ```
 
-前端使用 Vitest、jsdom 和 Testing Library。已有组件和 service 测试。
+新版冒烟测试使用 Playwright 和 Chrome。旧版使用 Vitest、jsdom 和 Testing Library。
 
 ## 文档站
 

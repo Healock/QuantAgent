@@ -1,0 +1,188 @@
+:root {
+  --font-sans: var(--qa-font-sans);
+  --font-mono: var(--qa-font-mono);
+  --radius-box: 14px;
+  --radius-round: 999px;
+  --radius-sm: 10px;
+  --duration-normal: 180ms;
+  --ease-smooth: cubic-bezier(0.2, 0, 0.2, 1);
+  --bg-color: #f3f5fa;
+  --page-bg: #f3f5fa;
+  --panel-bg: rgba(255, 255, 255, 0.84);
+  --panel-inset: rgba(239, 232, 242, 0.72);
+  --input-bg: rgba(255, 255, 255, 0.9);
+  --line-color: rgba(36, 48, 71, 0.09);
+  --overlay-bg: rgba(18, 23, 35, 0.28);
+  --brand-accent: #9c6ade;
+  --positive: #187f5c;
+  --negative: #c74444;
+  --warning: #a86d19;
+  --information: #266cb3;
+  --terminal-bg: #101825;
+  --terminal-row: #172233;
+  --terminal-text: #d4f3e9;
+  --terminal-muted: #7e92ad;
+  --chart-bg: #e8edf4;
+  --chart-bg-light: #e8edf4;
+  --chart-bg-dark: #0f1826;
+  --text-sub-light: #66758c;
+  --text-sub-dark: #91a1b8;
+  --line-color-light: rgba(36, 48, 71, 0.09);
+  --line-color-dark: rgba(219, 228, 242, 0.1);
+  --positive-light: #187f5c;
+  --positive-dark: #43c693;
+  --negative-light: #c74444;
+  --negative-dark: #ef756c;
+  --information-light: #266cb3;
+  --information-dark: #72b5ff;
+  --qa-panel-shadow: 0 18px 48px rgba(32, 38, 54, 0.13);
+  --qa-soft-shadow: 0 10px 28px rgba(32, 38, 54, 0.1);
+  --qa-glow-shadow: 0 0 0 1px rgba(234, 82, 82, 0.16), 0 18px 44px rgba(156, 106, 222, 0.14);
+  --qa-card-border: rgba(116, 72, 92, 0.15);
+  --qa-sidebar-bg: rgba(22, 24, 31, 0.94);
+  --qa-sidebar-text: rgba(247, 239, 241, 0.86);
+  --qa-sidebar-muted: rgba(247, 239, 241, 0.58);
+  --qa-topbar-bg: rgba(255, 255, 255, 0.72);
+  --qa-topbar-text: #172033;
+  --neu-shadow: var(--qa-panel-shadow);
+  --neu-shadow-sm: var(--qa-soft-shadow);
+  --neu-shadow-inset: inset 0 0 0 1px var(--qa-card-border);
+  --grad-convex: linear-gradient(145deg, rgba(255, 255, 255, 0.9), rgba(248, 242, 248, 0.74));
+  --grad-concave: linear-gradient(145deg, rgba(242, 236, 244, 0.78), rgba(255, 255, 255, 0.7));
+}
+
+:root[data-theme="dark"] {
+  --bg-color: #111217;
+  --page-bg: #111217;
+  --panel-bg: rgba(36, 34, 42, 0.82);
+  --panel-inset: rgba(18, 17, 23, 0.72);
+  --input-bg: rgba(21, 21, 28, 0.86);
+  --text-main: #f2eef3;
+  --text-sub: #aaa3b5;
+  --shadow-light: rgba(255, 255, 255, 0.05);
+  --shadow-dark: rgba(0, 0, 0, 0.42);
+  --line-color: rgba(246, 239, 244, 0.11);
+  --overlay-bg: rgba(8, 8, 12, 0.72);
+  --brand-accent: #a07be0;
+  --color-primary: #e05252;
+  --color-danger: #ee736a;
+  --positive: #43c693;
+  --negative: #ef756c;
+  --warning: #e3b05a;
+  --information: #72b5ff;
+  --terminal-bg: #0c0d12;
+  --terminal-row: #171821;
+  --terminal-text: #f1d9dc;
+  --terminal-muted: #928ba0;
+  --chart-bg: #17151e;
+  --grad-convex: linear-gradient(145deg, rgba(47, 43, 54, 0.9), rgba(31, 29, 38, 0.78));
+  --grad-concave: linear-gradient(145deg, rgba(18, 17, 23, 0.86), rgba(45, 40, 52, 0.72));
+}
+
+body {
+  background: var(--page-bg);
+}
+
+:root[data-theme-preset="quantagent"],
+:root[data-theme-preset="custom"] {
+  --radius-box: 14px;
+  --neu-shadow: var(--qa-panel-shadow);
+  --neu-shadow-sm: var(--qa-soft-shadow);
+  --neu-shadow-inset: inset 0 0 0 1px var(--qa-card-border);
+}
+
+:root[data-theme-preset="neumorphism"] {
+  --radius-box: 24px;
+  --neu-shadow: -8px -8px 18px var(--shadow-light), 8px 8px 18px var(--shadow-dark);
+  --neu-shadow-sm: -4px -4px 10px var(--shadow-light), 4px 4px 10px var(--shadow-dark);
+  --neu-shadow-inset: inset 3px 3px 8px var(--shadow-dark), inset -3px -3px 8px var(--shadow-light);
+}
+
+:root[data-theme-preset="quantagent"] .neu-card,
+:root[data-theme-preset="custom"] .neu-card,
+:root[data-theme-preset="quantagent"] .neu-card-convex,
+:root[data-theme-preset="custom"] .neu-card-convex,
+:root[data-theme-preset="quantagent"] .neu-card-concave,
+:root[data-theme-preset="custom"] .neu-card-concave {
+  background: var(--panel-bg);
+  border: 1px solid var(--qa-card-border);
+  border-radius: var(--radius-box);
+  box-shadow: var(--qa-panel-shadow);
+  backdrop-filter: blur(18px);
+}
+
+:root[data-theme-preset="quantagent"] .neu-card-inset,
+:root[data-theme-preset="custom"] .neu-card-inset {
+  background: var(--panel-inset);
+  border: 1px solid var(--qa-card-border);
+  border-radius: var(--radius-box);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+:root[data-theme-preset="quantagent"] .neu-btn,
+:root[data-theme-preset="custom"] .neu-btn {
+  min-height: 38px;
+  border: 1px solid var(--qa-card-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel-bg) 86%, var(--qa-brand) 14%);
+  color: var(--text-main);
+  box-shadow: none;
+  font-weight: 800;
+  transition: background var(--duration-normal) var(--ease-smooth), border-color var(--duration-normal) var(--ease-smooth), transform var(--duration-normal) var(--ease-smooth);
+}
+
+:root[data-theme-preset="quantagent"] .neu-btn:hover:not(:disabled),
+:root[data-theme-preset="custom"] .neu-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--qa-brand) 44%, var(--qa-card-border));
+  background: color-mix(in srgb, var(--panel-bg) 76%, var(--qa-brand) 24%);
+  transform: translateY(-1px);
+}
+
+:root[data-theme-preset="quantagent"] .neu-btn:active:not(:disabled),
+:root[data-theme-preset="quantagent"] .neu-btn.active,
+:root[data-theme-preset="custom"] .neu-btn:active:not(:disabled),
+:root[data-theme-preset="custom"] .neu-btn.active {
+  color: var(--qa-brand);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qa-brand) 42%, transparent);
+}
+
+:root[data-theme-preset="quantagent"] .neu-input,
+:root[data-theme-preset="custom"] .neu-input {
+  border: 1px solid var(--qa-card-border);
+  border-radius: 12px;
+  background: var(--input-bg);
+  color: var(--text-main);
+  box-shadow: none;
+}
+
+:root[data-theme-preset="quantagent"] .neu-input:focus,
+:root[data-theme-preset="custom"] .neu-input:focus {
+  border-color: color-mix(in srgb, var(--qa-brand) 48%, var(--qa-card-border));
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--qa-brand) 16%, transparent);
+}
+
+:root[data-theme-preset="quantagent"] .neu-tag,
+:root[data-theme-preset="custom"] .neu-tag {
+  border: 1px solid color-mix(in srgb, var(--qa-brand) 28%, transparent);
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--qa-brand) 12%, transparent);
+  color: var(--text-main);
+  box-shadow: none;
+}
+
+:root[data-theme-preset="quantagent"] .neu-alert,
+:root[data-theme-preset="custom"] .neu-alert {
+  border: 1px solid var(--qa-card-border);
+  border-left: 3px solid var(--information);
+  background: var(--panel-bg);
+  box-shadow: none;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}

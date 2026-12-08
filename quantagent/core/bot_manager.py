@@ -6,6 +6,7 @@ from typing import Any, Tuple
 import docker
 
 from quantagent.api.routers.config import BasicEnvSettings
+from quantagent.services.display_time import get_display_timezone
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +63,7 @@ class BotManager:
             "USE_OPENCLAW": "true" if use_openclaw else "false",
             "OPENCLAW_COMMAND": openclaw_command,
             "OPENCLAW_AGENT_ID": openclaw_agent_id,
-            "QUANTAGENT_DISPLAY_TIMEZONE": settings.QUANTAGENT_DISPLAY_TIMEZONE,
+            "QUANTAGENT_DISPLAY_TIMEZONE": get_display_timezone(settings.QUANTAGENT_DISPLAY_TIMEZONE),
             "GEMINI_API_KEY": settings.GEMINI_API_KEY,
             "QUANTAGENT_MODEL_FALLBACKS": model_fallbacks,
             "OPENCLAW_STATE_DIR": f"/data/openclaw/bots/{bot_id}",

@@ -1,0 +1,31 @@
+schema_version: 1
+id: cn.example.market-research
+name: 我的行情研究架构
+version: "0.1.0"
+kind: research_agent
+runtime:
+  type: container
+  image: ghcr.io/example/market-research:0.1.0
+  resources:
+    cpu: "1.0"
+    mem: 512Mi
+    max_output_bytes: 262144
+capabilities:
+  market_data: [ccxt]
+  timeframes: [1h, 4h]
+  news: read
+  memory: none
+  egress: []
+io:
+  input_schema: quantagent.task/v1
+  output_schema: quantagent.signal/v1
+limits:
+  max_tokens_per_run: 60000
+  max_cost_usd_per_day: 5.0
+  max_signals_per_hour: 12
+  max_concurrent_tasks: 1
+review:
+  contract_test: required
+  shadow_days: 14
+  min_resolved_signals: 30
+  max_drawdown_pct: 25

@@ -78,6 +78,7 @@ def strategy_sdk_contract(risk_config: dict[str, Any] | None = None) -> dict[str
                     "indicators": "list[str]",
                     "tags": "list[str]",
                     "parameters": "dict[str, JSON-safe value]",
+                    "factor_dependencies": "alias -> {factor_id, version, parameters?}; require an exact published version",
                 }
             },
             "Signal": {
@@ -98,7 +99,7 @@ def strategy_sdk_contract(risk_config: dict[str, Any] | None = None) -> dict[str
             },
             "SignalDirection": ["LONG", "SHORT", "NEUTRAL"],
             "StrategyContext": {
-                "fields": ["ctx.data", "ctx.history", "ctx.current", "ctx.previous", "ctx.close", "ctx.risk", "ctx.ta"],
+                "fields": ["ctx.data", "ctx.history", "ctx.current", "ctx.previous", "ctx.close", "ctx.risk", "ctx.ta", "ctx.parameters", "ctx.factor(alias, output)"],
                 "candle_columns": ["open", "high", "low", "close", "volume", "time"],
             },
         },

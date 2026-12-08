@@ -1,0 +1,52 @@
+- id: persistent-bash
+  disabled: true
+- id: persistent-pwsh
+  disabled: true
+- id: mcp-resources
+  disabled: true
+- id: tool-working-directory
+  disabled: true
+- id: tool-fs
+  config:
+    read: true
+    readImage: false
+    write: false
+    edit: false
+    applyPatch: false
+- insert:
+    - id: qa-workspace
+      name: ./workspace.mjs
+      disabled: !!js 'process.env.QA_WORK_TOOLS !== "1"'
+    - id: qa-market-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      disabled: !!js 'process.env.QA_WORK_TOOLS !== "1"'
+      config:
+        serverName: quantagent
+        transport: stdio
+        command: !!js process.execPath
+        args:
+          - /opt/dsh/mcp-stdio.mjs
+        startupTimeoutMs: 10000
+        toolCallTimeoutMs: 40000
+        failOnStartupError: true
+    - id: qa-model-route
+      name: '@deepseek-ai/dsh-llm-pi-ai'
+      disabled: !!js "!process.env.QA_MODEL_ID"
+      config:
+        providers:
+          google:
+            baseURL: !!js 'process.env.DEEPSEEK_BASE_URL ?? "http://127.0.0.1:17391"'
+            apiKeyEnv: DEEPSEEK_API_KEY
+            models:
+              - id: !!js process.env.QA_MODEL_ID
+                maxTokens: !!js Number(process.env.QA_DSH_MAX_OUTPUT_TOKENS ?? 4096)
+          qa-compatible:
+            api: openai-completions
+            baseURL: !!js 'process.env.DEEPSEEK_BASE_URL ?? "http://127.0.0.1:17391"'
+            apiKeyEnv: DEEPSEEK_API_KEY
+            models:
+              - id: !!js process.env.QA_MODEL_ID
+                maxTokens: !!js Number(process.env.QA_DSH_MAX_OUTPUT_TOKENS ?? 4096)
+- id: llm-deepseek
+  config:
+    maxTokens: !!js Number(process.env.QA_DSH_MAX_OUTPUT_TOKENS ?? 32768)

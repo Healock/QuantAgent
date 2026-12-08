@@ -4,7 +4,7 @@ import math
 import os
 import uuid
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -30,6 +30,7 @@ from quantagent.services.python_strategy_runtime import (
     execute_python_backtest,
     source_hash,
     validate_python_strategy,
+    resolve_strategy_factors,
 )
 
 
@@ -438,32 +439,180 @@ async def create_strategy_from_python_source(
     revision_reason: str | None = None,
     change_origin: str = "openclaw",
     parent_version_id: str | None = None,
+    *,
+    sandbox_validation: dict[str, Any] | None = None,
 ) -> tuple[BotStrategy, BotStrategyVersion, list[str]]:
-    validation = await validate_python_strategy(source_code)
-    errors = validation.get("validation_errors") or []
+    validation, pins, errors = await _validate_strategy_draft(source_code, sandbox_validation)
+    return await _store_strategy_draft(
+        bot, source_code, validation, pins, errors, artifact_path=artifact_path, source=source,
+        parent_strategy_id=parent_strategy_id, revision_reason=revision_reason, change_origin=change_origin,
+        parent_version_id=parent_version_id,
+    )
+
+
+async def register_research_strategy_draft(
+    group_id, source_code: str, *, allowed_factor_versions,
+) -> tuple[BotStrategy, BotStrategyVersion, list[str]]:
+    """Register a detached formal draft for a caller-authorized research group."""
+    from tortoise.transactions import in_transaction
+
+    from quantagent.services.factor_registry import require_research_group
+    from quantagent_strategy.factors import FactorError
+
+    group_id = await require_research_group(group_id)
+    if allowed_factor_versions is None:
+        raise FactorError("Supply an explicit collection of allowed (factor_id, version) pairs.")
+    if not isinstance(source_code, str) or not source_code.strip() or len(source_code) > 32_000:
+        raise FactorError("Strategy source must contain 1 to 32,000 characters.")
+    validation, pins, errors = await _validate_strategy_draft(source_code, allowed_factor_versions=allowed_factor_versions)
+    async with in_transaction():
+        return await _store_strategy_draft(
+            None, source_code, validation, pins, errors, source="qa_workspace", change_origin="researcher",
+            owner_group_id=group_id,
+        )
+
+
+async def get_research_strategy_draft(group_id, strategy_id, version_id) -> tuple[BotStrategy, BotStrategyVersion]:
+    from quantagent.services.factor_registry import FactorNotFound, require_research_group
+
+    try:
+        group_id = await require_research_group(group_id)
+        strategy_id = uuid.UUID(str(strategy_id))
+        version_id = uuid.UUID(str(version_id))
+    except ValueError as exc:
+        raise FactorNotFound("Strategy draft not found in the research group.") from exc
+    strategy = await BotStrategy.get_or_none(id=strategy_id, owner_group_id=group_id)
+    version = await BotStrategyVersion.get_or_none(id=version_id, strategy_id=strategy_id) if strategy else None
+    if strategy is None or version is None:
+        raise FactorNotFound("Strategy draft not found in the research group.")
+    return strategy, version
+
+
+async def promote_research_strategy_draft(
+    strategy_id: uuid.UUID, version_id: uuid.UUID, account_id: uuid.UUID,
+) -> tuple[BotStrategy, BotStrategyVersion]:
+    """Copy a validated group version to its authorized paper account."""
+    from tortoise.transactions import in_transaction
+
+    from quantagent.models.agent_group import AgentGroup, AgentGroupBinding
+    from quantagent.models.execution import GroupExecutionConfig
+    from quantagent.services.factor_registry import FactorNotFound
+    from quantagent_strategy.factors import FactorError
+
+    draft = await BotStrategy.get_or_none(id=strategy_id, owner_group_id__isnull=False)
+    if draft is None:
+        raise FactorNotFound("Group strategy draft not found.")
+    group_id = draft.owner_group_id
+    _, original = await get_research_strategy_draft(group_id, strategy_id, version_id)
+    source_code = original.source_code
+    definition = original.strategy_json or {}
+    if (original.validation_status != "PASSED" or original.validation_errors or not source_code
+            or original.source_language not in {"python", "factor_dsl"}
+            or definition.get("execution_contract") != "frozen_ohlcv_v1"
+            or original.artifact_hash != source_hash(source_code)):
+        raise FactorError("Promotion requires a validated, intact group strategy version.")
+    validation, pins, errors = await _validate_strategy_draft(source_code)
+    if (errors or pins != definition.get("factor_dependencies")
+            or validation.get("source_language") != original.source_language):
+        raise FactorError("The source or exact factor pins could not be revalidated for promotion.")
+
+    async with in_transaction() as db:
+        # Match the lock order of group execution configuration writes.
+        bot = await BotInstance.filter(id=account_id, mode=BotMode.SIMULATION).using_db(db).select_for_update().first()
+        if bot is None:
+            raise FactorError("Promotion requires a simulated account.")
+        group = await AgentGroup.filter(id=group_id).using_db(db).select_for_update().first()
+        route = await GroupExecutionConfig.filter(
+            group_id=group_id, account_id=bot.id, account_kind="paper", mode="paper",
+        ).using_db(db).select_for_update().first() if group else None
+        if route is None or await AgentGroupBinding.filter(bot_id=bot.id).exclude(group_id=group_id).using_db(db).exists():
+            raise FactorError("The simulated account is not authorized for this group's paper execution.")
+        draft = await BotStrategy.filter(id=strategy_id, owner_group_id=group_id).using_db(db).select_for_update().first()
+        version = await BotStrategyVersion.filter(id=version_id, strategy_id=strategy_id).using_db(db).select_for_update().first()
+        if (not draft or not version or draft.status != StrategyStatus.DRAFT or draft.is_active or draft.bot_id
+                or version.source_code != source_code or version.artifact_hash != original.artifact_hash
+                or version.strategy_json != definition or version.source_language != original.source_language
+                or version.validation_status != "PASSED" or version.validation_errors):
+            raise FactorError("The group draft changed or is no longer eligible for promotion.")
+
+        prior = await BotStrategyVersion.filter(
+            strategy__bot_id=bot.id, parent_version_id=version.id, change_origin="operator_promotion",
+        ).using_db(db).first()
+        if prior:
+            return await BotStrategy.get(id=prior.strategy_id).using_db(db), prior
+
+        promotion = {"group_id": str(group_id), "strategy_id": str(draft.id),
+                     "version_id": str(version.id), "account_id": str(bot.id)}
+        strategy = await BotStrategy.create(
+            bot=bot, name=draft.name, status=StrategyStatus.DRAFT, is_active=False,
+            source="group_draft_promotion", using_db=db,
+        )
+        promoted = await BotStrategyVersion.create(
+            strategy=strategy, version=version.version, purpose=version.purpose, timeframe=version.timeframe,
+            symbols=version.symbols, strategy_json={**definition, "promotion": promotion},
+            source_language=version.source_language, source_code=source_code, artifact_hash=version.artifact_hash,
+            sdk_version=validation.get("sdk_version"), parent_version_id=version.id,
+            change_origin="operator_promotion", validation_status="PASSED", backtest_status="NOT_RUN", using_db=db,
+        )
+        strategy.current_version_id = promoted.id
+        await strategy.save(using_db=db, update_fields=["current_version_id"])
+        await BotEventLog.create(
+            bot=bot, event_type="strategy_draft_promoted",
+            payload={"origin": promotion, "strategy_id": str(strategy.id), "version_id": str(promoted.id)}, using_db=db,
+        )
+        return strategy, promoted
+
+
+async def _validate_strategy_draft(source_code, validation=None, *, allowed_factor_versions=None):
+    from quantagent.services.factor_registry import factor_provenance
+    from quantagent_strategy.factors import FactorError
+
+    if validation is None:
+        validation = await validate_python_strategy(source_code)
+    errors = list(validation.get("validation_errors") or [])
+    if not errors and validation.get("status") != "VALIDATED":
+        errors.append("Strategy runner did not validate the draft.")
+    specs = {}
+    if not errors:
+        try:
+            if allowed_factor_versions is None:
+                _, specs = await resolve_strategy_factors(source_code, validation)
+            else:
+                _, specs = await resolve_strategy_factors(source_code, validation, allowed_factor_versions=allowed_factor_versions)
+        except FactorError as exc:
+            errors.append(str(exc))
+    return validation, factor_provenance(specs), errors
+
+
+async def _store_strategy_draft(
+    bot, source_code, validation, pins, errors, *, source, change_origin, artifact_path=None,
+    parent_strategy_id=None, revision_reason=None, parent_version_id=None, owner_group_id=None,
+):
     meta = validation.get("meta") or {}
-    status = StrategyStatus.REJECTED if errors else StrategyStatus.VALIDATED
+    source_language = validation.get("source_language") or ("factor_dsl" if source_code.lstrip().startswith("{") else "python")
+    status = StrategyStatus.DRAFT if owner_group_id else StrategyStatus.VALIDATED
+    if errors:
+        status = StrategyStatus.REJECTED
     name = str(meta.get("name") or "Python QuantAgent Strategy")
     owner_bot_id = getattr(bot, "id", None) if isinstance(bot, BotInstance) else None
-    strategy = await BotStrategy.get_or_none(id=parent_strategy_id, bot_id=owner_bot_id) if parent_strategy_id else None
-    if strategy:
-        strategy.name = name
-        strategy.status = status
-        strategy.is_active = False
-        strategy.source = source
-        await strategy.save()
-    else:
+    strategy = None
+    if parent_strategy_id:
+        strategy = await BotStrategy.get_or_none(id=parent_strategy_id, bot_id=owner_bot_id, owner_group_id__isnull=True)
+    if strategy is None:
         strategy = await BotStrategy.create(
             id=uuid.uuid4(),
             bot=bot if isinstance(bot, BotInstance) else None,
             name=name,
+            owner_group_id=owner_group_id,
             status=status,
             is_active=False,
             source=source,
         )
     strategy_json = {
-        "source_language": "python",
+        "source_language": source_language,
         "artifact_path": artifact_path,
+        "factor_dependencies": pins,
+        "execution_contract": "frozen_ohlcv_v1",
         "sdk_version": validation.get("sdk_version"),
         "parent_strategy_id": parent_strategy_id,
         "revision_reason": revision_reason,
@@ -479,12 +628,13 @@ async def create_strategy_from_python_source(
         timeframe=str(meta.get("timeframe") or "1h"),
         symbols=[str(item).upper().replace("/", "_") for item in (meta.get("symbols") or getattr(bot, "allowed_symbols", None) or ["ETH_USDT"])],
         strategy_json=strategy_json,
-        source_language="python",
+        source_language=source_language,
         source_code=source_code,
         artifact_path=artifact_path,
         artifact_hash=source_hash(source_code),
         sdk_version=str(validation.get("sdk_version") or ""),
-        author_reasoning=str(revision_reason or "OpenClaw wrote a QuantAgent Python strategy artifact."),
+        author_reasoning=revision_reason or ("Registered from the research workspace." if owner_group_id
+                                             else "OpenClaw wrote a QuantAgent Python strategy artifact."),
         validation_errors=errors,
         parent_version_id=parent_version_id,
         change_origin=change_origin,
@@ -492,8 +642,11 @@ async def create_strategy_from_python_source(
         validation_status="FAILED" if errors else "PASSED",
         backtest_status="NOT_RUN",
     )
-    strategy.current_version_id = version.id
-    await strategy.save()
+    # A draft cannot replace the selected version of a running strategy.
+    await BotStrategy.filter(id=strategy.id, is_active=False).update(
+        name=name, status=status, source=source, current_version_id=version.id,
+    )
+    await strategy.refresh_from_db()
     return strategy, version, errors
 
 
@@ -659,6 +812,9 @@ async def run_backtest_for_strategy(
             reason="Strategy has no version to backtest.",
         )
 
+    contract = (getattr(version, "strategy_json", None) or {}).get("execution_contract")
+    if contract == "frozen_ohlcv_v1" and getattr(strategy, "is_active", False):
+        options = replace(options, update_strategy_state=False)
     if options.update_strategy_state:
         strategy.status = StrategyStatus.BACKTESTING
         strategy.current_version_id = version.id
@@ -700,7 +856,7 @@ async def run_backtest_for_strategy(
         await record_strategy_event_for_runtime(bot, "backtest_completed", serialize_backtest(run))
         return run
 
-    if getattr(version, "source_language", "json_dsl") == "python":
+    if getattr(version, "source_language", "json_dsl") in {"python", "factor_dsl"}:
         metrics, trades, runner_result = await execute_python_backtest(
             version.source_code or "",
             candles,
@@ -708,8 +864,9 @@ async def run_backtest_for_strategy(
             data_source=data_source,
             symbols=version.symbols or getattr(bot, "allowed_symbols", None) or ["ETH_USDT"],
             evaluation_start_at=options.start_at,
+            strategy_version_id=str(version.id),
         )
-        if runner_result.get("status") in {"ERROR", "REJECTED"}:
+        if runner_result.get("status") != "COMPLETED":
             metrics["data_provider"] = market_config.get("provider", "ccxt")
             metrics["mock_scenario"] = market_config.get("scenario") if market_config.get("provider") == MOCK_PROVIDER else None
             metrics["dataset"] = dataset
@@ -720,7 +877,7 @@ async def run_backtest_for_strategy(
                 strategy=strategy,
                 strategy_version=version,
                 status=BacktestStatus.ERROR if runner_result.get("status") == "ERROR" else BacktestStatus.FAILED,
-                reason="Python strategy runner failed validation or execution.",
+                reason="Strategy runner failed validation or execution.",
                 metrics=metrics,
             )
             if options.update_strategy_state:
@@ -748,13 +905,14 @@ async def run_backtest_for_strategy(
     metrics["requested_end"] = options.end_at.isoformat() if options.end_at else None
     metrics["requested_min_candles"] = options.limit
     if options.walk_forward:
-        if getattr(version, "source_language", "json_dsl") == "python":
+        if getattr(version, "source_language", "json_dsl") in {"python", "factor_dsl"}:
             metrics["walk_forward"] = await execute_python_walk_forward_analysis(
                 candles,
                 version.source_code or "",
                 getattr(bot, "risk_config", None) or {},
                 version.symbols or getattr(bot, "allowed_symbols", None) or ["ETH_USDT"],
                 data_source=data_source,
+                strategy_version_id=str(version.id),
             )
         else:
             metrics["walk_forward"] = execute_walk_forward_analysis(
@@ -812,6 +970,8 @@ async def run_backtest_for_strategy(
 
 
 async def activate_strategy(bot: BotInstance, strategy: BotStrategy) -> None:
+    if getattr(strategy, "owner_group_id", None):
+        return
     if _mode_value(bot.mode) != BotMode.SIMULATION.value:
         strategy.status = StrategyStatus.NEEDS_REVISION
         await strategy.save()
@@ -823,6 +983,8 @@ async def activate_strategy(bot: BotInstance, strategy: BotStrategy) -> None:
         return
 
     version = await latest_strategy_version(strategy)
+    if version and (version.strategy_json or {}).get("execution_contract") == "frozen_ohlcv_v1":
+        return
     latest = await latest_backtest_for_bot_source(bot, version)
     if not latest or latest.status != BacktestStatus.PASSED:
         strategy.status = StrategyStatus.NEEDS_REVISION
@@ -850,6 +1012,100 @@ async def activate_strategy(bot: BotInstance, strategy: BotStrategy) -> None:
     )
 
 
+async def run_frozen_strategy_backtest(
+    version: BotStrategyVersion,
+    ohlcv: list[dict[str, Any]],
+    risk_config: dict[str, Any],
+    *,
+    evidence_key: str,
+    evaluation_start_at: datetime | None = None,
+    paper_group: bool = False,
+) -> dict[str, Any]:
+    """Persist backtest evidence from input that the caller has already authorized."""
+    from tortoise.transactions import in_transaction
+
+    from quantagent.services.factor_registry import normalize_ohlcv
+    from quantagent_strategy.factors import FactorError
+
+    if (not version.strategy_id or version.validation_status != "PASSED" or version.source_language not in {"python", "factor_dsl"}
+            or not version.source_code or (version.strategy_json or {}).get("execution_contract") != "frozen_ohlcv_v1"):
+        raise FactorError("Register and validate an exact strategy version under the current contract first.")
+    if not isinstance(evidence_key, str) or not 1 <= len(evidence_key) <= 200:
+        raise FactorError("An authorized frozen OHLCV evidence key is required.")
+    candles = normalize_ohlcv(ohlcv)
+    metrics, trades, result = await execute_python_backtest(
+        version.source_code, candles, risk_config, "frozen_ohlcv", version.symbols,
+        evaluation_start_at=evaluation_start_at, paper_group=paper_group, strategy_version_id=str(version.id),
+    )
+    if "provenance" in metrics:
+        metrics["provenance"]["evidence_key"] = evidence_key
+    completed = result.get("status") == "COMPLETED"
+    # Research execution records the outcome. The platform activation gate uses a compatible approved dataset.
+    async with in_transaction() as db:
+        run = await BacktestRun.create(
+            strategy_id=version.strategy_id, strategy_version_id=version.id,
+            status=BacktestStatus.COMPLETED if completed else BacktestStatus.ERROR,
+            reason="Research backtest completed. Operator activation requires the platform backtest gate." if completed
+            else "Strategy runner could not complete the frozen backtest.",
+            metrics=metrics, total_return=metrics.get("total_return", 0), max_drawdown=metrics.get("max_drawdown", 0),
+            win_rate=metrics.get("win_rate"), trade_count=metrics.get("trade_count", 0), using_db=db,
+        )
+        if trades:
+            await BacktestTrade.bulk_create([BacktestTrade(backtest_id=run.id, **trade) for trade in trades], using_db=db)
+    return {**serialize_backtest(run), "execution_status": result.get("status")}
+
+
+async def activate_exact_strategy_version(strategy: BotStrategy, version: BotStrategyVersion, backtest: BacktestRun) -> None:
+    from tortoise.transactions import in_transaction
+
+    from quantagent.models.execution import GroupExecutionConfig
+    from quantagent.services.factor_registry import factor_provenance
+    from quantagent_strategy.factors import FactorError
+
+    if getattr(strategy, "owner_group_id", None):
+        raise FactorError("Group-owned research drafts cannot be activated.")
+    if not strategy.bot_id or version.strategy_id != strategy.id or backtest.strategy_version_id != version.id:
+        raise FactorError("Activation requires a bot and matching strategy version and backtest.")
+    metrics = backtest.metrics or {}
+    provenance = metrics.get("provenance") or {}
+    if (backtest.status != BacktestStatus.PASSED or version.validation_status != "PASSED"
+            or provenance.get("contract") != "frozen_ohlcv_v1" or not provenance.get("runner_image")
+            or provenance.get("strategy_version_id") != str(version.id)
+            or provenance.get("strategy_source_hash") != source_hash(version.source_code or "")
+            or not metrics.get("_frozen_ohlcv")):
+        raise FactorError("The selected version requires a passing backtest recorded under the frozen OHLCV contract.")
+    _, specs = await resolve_strategy_factors(version.source_code or "")
+    pins = factor_provenance(specs)
+    if provenance.get("factor_dependencies") != pins or pins != (version.strategy_json or {}).get("factor_dependencies", {}):
+        raise FactorError("The selected backtest has different factor pins.")
+    bot = await strategy.bot
+    source = await resolve_bot_data_source(bot)
+    symbols = version.symbols or bot.allowed_symbols or ["ETH_USDT"]
+    symbol = str(symbols[0]).upper().replace("/", "_")
+    dataset_key = f"{source.id}:{symbol}:{version.timeframe or '1h'}" if source else None
+    if _mode_value(bot.mode) != BotMode.SIMULATION.value or not is_backtest_compatible_with_bot(metrics, bot, dataset_key):
+        raise FactorError("The selected backtest must match the bot's simulated market and current risk settings.")
+    async with in_transaction() as db:
+        locked_bot = await BotInstance.filter(id=bot.id).using_db(db).select_for_update().first()
+        promotion = (version.strategy_json or {}).get("promotion")
+        if strategy.source == "group_draft_promotion" and (
+            not promotion or promotion.get("account_id") != str(bot.id) or not await GroupExecutionConfig.filter(
+                group_id=promotion.get("group_id"), account_id=bot.id, account_kind="paper", mode="paper",
+            ).using_db(db).select_for_update().first()
+        ):
+            raise FactorError("The group's simulated execution account is no longer authorized for this version.")
+        if locked_bot is None or locked_bot.mode != BotMode.SIMULATION or locked_bot.risk_config != bot.risk_config:
+            raise FactorError("The account changed during activation. Recheck the account and backtest.")
+        await BotStrategy.filter(bot_id=bot.id, is_active=True).exclude(id=strategy.id).using_db(db).update(
+            is_active=False, status=StrategyStatus.VALIDATED,
+        )
+        await BotStrategy.filter(id=strategy.id).using_db(db).update(
+            is_active=True, status=StrategyStatus.ACTIVE_SIMULATION, current_version_id=version.id,
+        )
+    await record_strategy_event(bot, "strategy_activated", {"strategy_id": str(strategy.id), "version_id": str(version.id),
+                                                              "backtest_id": str(backtest.id), "mode": "SIMULATION"})
+
+
 async def load_backtest_candles(
     bot: Any,
     version: BotStrategyVersion,
@@ -870,7 +1126,7 @@ async def load_backtest_candles(
     if market_symbol:
         market_rows = []
         if not options.force_refresh:
-            market_query = MarketCandle.filter(symbol=market_symbol, timeframe=timeframe)
+            market_query = MarketCandle.filter(symbol=market_symbol, timeframe=timeframe, is_closed=True)
             if exchange_filter:
                 market_query = market_query.filter(exchange=exchange_filter)
             if options.start_at:
@@ -879,7 +1135,7 @@ async def load_backtest_candles(
                 market_query = market_query.filter(timestamp__lte=options.end_at)
             market_rows = await market_query.order_by("-timestamp").limit(limit)
             if (options.start_at or options.end_at) and len(market_rows) < limit:
-                backfill_query = MarketCandle.filter(symbol=market_symbol, timeframe=timeframe)
+                backfill_query = MarketCandle.filter(symbol=market_symbol, timeframe=timeframe, is_closed=True)
                 if exchange_filter:
                     backfill_query = backfill_query.filter(exchange=exchange_filter)
                 if options.start_at:
@@ -977,10 +1233,13 @@ async def fetch_backtest_candles_from_exchange(symbol: str, timeframe: str, limi
             pass
 
     candles: list[Candle] = []
+    cutoff_ms = datetime.now(timezone.utc).timestamp() * 1000 - timeframe_to_ms(timeframe)
     for row in rows:
         if len(row) < 6:
             continue
         timestamp, open_, high, low, close, volume = row[:6]
+        if float(timestamp) > cutoff_ms:
+            continue
         candles.append(
             Candle(
                 time=datetime.fromtimestamp(float(timestamp) / 1000, tz=timezone.utc).replace(tzinfo=None),
@@ -1322,6 +1581,7 @@ async def execute_python_walk_forward_analysis(
     risk_config: dict[str, Any],
     symbols: list[str],
     data_source: str = "unknown",
+    strategy_version_id: str | None = None,
 ) -> dict[str, Any]:
     if len(candles) < 880:
         return {
@@ -1345,6 +1605,7 @@ async def execute_python_walk_forward_analysis(
             risk_config,
             data_source=data_source,
             symbols=symbols,
+            strategy_version_id=strategy_version_id,
         )
         status = result.get("status")
         segments.append(
@@ -1354,6 +1615,7 @@ async def execute_python_walk_forward_analysis(
                 "end": segment_candles[-1].time.isoformat() if segment_candles else None,
                 "candles": len(segment_candles),
                 "status": status,
+                "provenance": metrics.get("provenance"),
                 "net_return": metrics.get("net_return", 0),
                 "max_drawdown": metrics.get("max_drawdown", 0),
                 "trade_count": metrics.get("trade_count", 0),
@@ -1461,6 +1723,7 @@ def serialize_strategy(
         "status": _enum_value(strategy.status),
         "is_active": strategy.is_active,
         "source": strategy.source,
+        "owner_group_id": str(strategy.owner_group_id) if getattr(strategy, "owner_group_id", None) else None,
         "current_version_id": str(getattr(strategy, "current_version_id", "") or "") or None,
         "archived_at": strategy.archived_at.isoformat() if getattr(strategy, "archived_at", None) else None,
         "created_at": strategy.created_at.isoformat() if strategy.created_at else None,
@@ -1478,6 +1741,7 @@ def serialize_strategy_version(version: BotStrategyVersion, include_source: bool
         "timeframe": version.timeframe,
         "symbols": version.symbols or [],
         "strategy_json": version.strategy_json or {},
+        "factor_dependencies": (version.strategy_json or {}).get("factor_dependencies", {}),
         "source_language": getattr(version, "source_language", "json_dsl"),
         "artifact_path": getattr(version, "artifact_path", None),
         "artifact_hash": getattr(version, "artifact_hash", None),
@@ -1497,7 +1761,7 @@ def serialize_strategy_version(version: BotStrategyVersion, include_source: bool
 
 
 def serialize_backtest(run: BacktestRun) -> dict[str, Any]:
-    metrics = run.metrics or {}
+    metrics = {key: value for key, value in (run.metrics or {}).items() if key != "_frozen_ohlcv"}
     dataset = metrics.get("dataset") or {}
     version = getattr(run, "strategy_version", None)
     if not hasattr(version, "version"):

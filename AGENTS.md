@@ -75,7 +75,8 @@ QuantAgent 是一个仍在搭建中的个人自用 AI 量化操作系统。当�
 ```text
 .
 ├── .github/                    # GitHub 配置目录，目前未发现已跟踪文件
-├── frontend/                   # React + Vite 前端
+├── frontend-next/              # 当前工作台，NapCat + React + Vite
+├── frontend-legacy/            # 旧版 React + Vite 控制台
 │   ├── index.html              # SPA 入口 HTML，当前引入 neu-ui.css CDN
 │   ├── package.json            # 前端依赖和 npm scripts
 │   ├── vite.config.ts          # Vite 配置
@@ -143,7 +144,7 @@ uvicorn run:app --host 0.0.0.0 --port 7800 --reload
 ### 前端开发
 
 ```powershell
-cd frontend
+cd frontend-next
 npm install
 npm run dev
 ```
@@ -151,18 +152,18 @@ npm run dev
 构建前端：
 
 ```powershell
-cd frontend
+cd frontend-next
 npm run build
 ```
 
 预览构建结果：
 
 ```powershell
-cd frontend
+cd frontend-next
 npm run preview
 ```
 
-注意：当前 `frontend/vite.config.ts` 未配置 `/api` 代理，而前端页面使用 Axios 访问 `/api/...`。如果直接运行 Vite 开发服务器，需要补充代理配置、使用同源反向代理，或通过后端静态挂载后的构建产物访问。
+旧版控制台位于 `frontend-legacy/`，发布时以 `/legacy/` 为 Vite 基础路径。
 
 ### Docker / Compose
 
@@ -390,7 +391,7 @@ AI 模型与 Key 管理最新约定：
 
 - `run.py` 创建 FastAPI app，注册 Tortoise ORM，并在启动时加载插件。
 - `quantagent/api/core.py` 挂载 `/api/plugins`、`/api/sys`、`/api/bots`、`/api/adapters`、`/api/sys/config`。
-- 如果存在 `frontend/dist`，后端会挂载前端静态资源，并对非 `/api` 路径返回 `index.html`。
+- 后端从 `frontend-next/dist` 提供新版工作台，从 `frontend-legacy/dist` 提供 `/legacy/`。
 - 插件系统扫描 `plugins/builtin` 和 `plugins/third_party`，要求模块导出 `plugin` 实例。
 - 系统日志通过 `/api/sys/ws/logs` WebSocket 推送给前端。
 - 交易所适配器使用 `ccxt.async_support` 动态实例化交易所并测试鉴权。
@@ -398,7 +399,16 @@ AI 模型与 Key 管理最新约定：
 
 ## 前端架构与 UI 规范
 
-前端必须遵守 Neumorphism / Soft UI 审美，以用户提供的 `neu-ui.css` 为设计来源。当前前端 `index.html` 使用 `https://cdn.healock.cc/css/neu-ui.css`，用户本地也提供了 `C:\Users\Administrator\Desktop\htmltool\test\neu-ui.css` 作为参考。
+### 新版控制台（`frontend-next/`）：必须优先直接复用 NapCat 模板
+
+- 用户提供的 `napcat-webui-template-0.1.0.zip` 是新版 UI 的设计和实现基准。改页面前先查模板原件及 `frontend-next/src/napcat/`，优先直接复用模板的布局、组件、交互、样式类以及 HeroUI / Radix 主题，不允许把模板只当作配色参考再自写一套样式。
+- 登录页、表单（输入框、下拉框、文本区）、设置、弹窗、按钮和提示都必须先找模板中的对应实现。模板有对应实现时，只适配 QuantAgent 的品牌、业务字段、数据、权限与路由，不用原生控件加自写 CSS 替代，也不另引入一套组件风格。
+- 确实无模板对应的业务展示才可新增样式（如实盘/模拟状态、交易记录和终端日志），使用模板已有主题变量。新增或复用的组件来源记录在 `frontend-next/public/assets/notices/SOURCE_MAP.md`。
+- 站内导航保留 SPA 文档，登录校验不随页面切换重复挂载；刷新、直接访问仍须校验，API 的未登录判定不得绕过。
+
+### 旧版控制台（`frontend-legacy/`）
+
+旧版沿用 Neumorphism / Soft UI，以用户提供的 `neu-ui.css` 为设计来源。这些规范不适用于新版。旧版 `index.html` 使用 `https://cdn.healock.cc/css/neu-ui.css`，用户本地也提供了 `C:\Users\Administrator\Desktop\htmltool\test\neu-ui.css` 作为参考。
 
 设计原则：
 
@@ -422,10 +432,10 @@ AI 模型与 Key 管理最新约定：
 
 组件拆分建议：
 
-- `frontend/src/pages` 保留页面级编排。
-- 可复用控件放入 `frontend/src/components`。
-- API 调用封装到 `frontend/src/services`，避免页面内散落 Axios 细节。
-- 如果状态复杂度上升，再使用 `frontend/src/stores` 管理跨页面状态。
+- `frontend-legacy/src/pages` 保留页面级编排。
+- 可复用控件放入 `frontend-legacy/src/components`。
+- API 调用封装到 `frontend-legacy/src/services`，避免页面内散落 Axios 细节。
+- 如果状态复杂度上升，再使用 `frontend-legacy/src/stores` 管理跨页面状态。
 - 交易相关 UI 应优先围绕“信号、风控、成交、复盘”四类信息组织。
 
 ## 代码风格与协作规范
@@ -460,7 +470,7 @@ AI 模型与 Key 管理最新约定：
 
 ## 本地源码同步部署到服务器的 Agent 分工
 
-当一次本地源码改动已经完成并通过必要的本地验证后，如果用户要求“同步到服务器”“部署到服务器”或类似操作，默认采用“主 Agent + 单个部署子 Agent”的串行工作流。
+QuantAgent 的功能修复或实现通过必要的本地验证后，默认直接部署到生产，无需再次询问，便于用户立即验收。只读排查、方案讨论，或用户明确要求不部署时不发布；本地验证未通过时不发布。部署采用“主 Agent + 单个部署子 Agent”的串行工作流。
 
 主 Agent 职责：
 
@@ -481,7 +491,7 @@ AI 模型与 Key 管理最新约定：
 部署安全边界：
 
 - 部署工作必须串行；不要让多个子 Agent 同时操作同一台服务器、同一目录或同一 Docker Compose 项目。
-- 默认服务器上下文为 `root@43.165.64.62:/root/QuantAgent`；如果用户或环境上下文给出不同目标，先以最新目标为准。
+- 默认生产入口为 `https://quant.healock.cc/`，部署目标为 `root@43.161.194.48:/root/QuantAgent`，使用 `compose.production.yml`；如果用户或环境上下文给出不同目标，先以最新目标为准。
 - 不要运行 `docker system prune`、`docker image prune`、`docker builder prune`、全局清理、递归删除或 `rsync --delete`，除非用户明确要求并确认风险。
 - 不要修改数据库数据、清空 Bot、改交易配置或调整系统服务自启，除非当前任务明确要求。
 - 如果远端 Docker、CPU、磁盘或网络状态异常，部署子 Agent 应先停止部署并回报证据，不要用清理或重启来掩盖问题。

@@ -1,0 +1,1314 @@
+"""Smoke-test the production preview with local HTTP fixtures, not a trading backend."""
+
+import json
+import os
+import re
+import socket
+import subprocess
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+PAPER = {
+    "id": "paper-1", "name": "EMA 研究员", "description": "BTC · EMA 趋势研究",
+    "mode": "SIMULATION", "status": "RUNNING", "allowed_symbols": ["BTC_USDT"],
+    "resolved_market_config": {"provider": "mock", "timeframe": "1h"},
+    "runtime_config": {"openclaw_enabled": True},
+    "active_strategy": {"id": "strategy-1", "name": "EMA 趋势跟踪", "status": "ACTIVE", "source": "python"},
+}
+LIVE = {**PAPER, "id": "live-2", "name": "实盘观察员", "mode": "LIVE", "status": "STOPPED", "active_strategy": None, "resolved_market_config": {"provider": "ccxt", "timeframe": "1h"}}
+EVENTS = [{"id": "event-1", "event_type": "strategy_market_triggered", "payload": {"symbol": "BTC_USDT"}, "created_at": "2026-12-01T03:45:00+00:00"}]
+ROLE_OPTIONS = {role: {"model_group_id": "models-1", "scene_id": "scene-a", "instructions": ""}
+                for role in ("researcher", "reviewer", "judge")}
+GROUP = {"id": "group-1", "name": "模拟小组 A", "bot_ids": ["paper-1"], "roles": ROLE_OPTIONS, "manifest": {}}
+RUN = {"id": "run-1", "bot_id": "paper-1", "status": "CLOSED", "reason": "", "source": {"symbol": "BTC_USDT", "provider": "mock"},
+       "bar_time": "2026-12-01T03:45:00+00:00", "trade_id": "trade-1", "recap_status": "COMPLETE"}
+RUN_DETAIL = {**RUN, "stages": {"researcher": {"status": "OK", "provider": "example", "model": "research", "elapsed_ms": 10,
+              "output": {"hypothesis": "结构化研究理由"}}}, "settlement": {"net_pnl": "-20"}, "evidence": {}, "news": [], "market": [],
+              "lessons_used": {}, "recap": {"facts": {"net_pnl": "-20"}, "hypotheses": ["待验证"], "actions": {"reviewer": "检查行情"}},
+              "action_runs": [], "lessons": [{"id": "lesson-1", "status": "WAITING_WINDOW", "hypothesis": "验证过滤条件", "metrics": {}}]}
+RESEARCH_PATH = "/api/agent-groups/group-1/research"
+RESEARCH = {"id": "research-1", "status": "COMPLETED", "as_of": "2026-12-01T03:45:00Z", "verdict": "SUBMIT",
+            "source": {"symbol": "ETH_USDT", "timeframe": "1h", "data_source_name": "趋势场景"}}
+RESEARCH_DETAIL = {**RESEARCH, "reason": "", "objective": "检查趋势", "market": [], "news": [],
+                   "result": {"reason": "复核通过", "proposal": {"action": "SELL", "rationale": "趋势走弱",
+                              "valid_until": "2026-12-01T04:45:00Z", "symbol": "ETH_USDT"}},
+                   "evidence": {"mode": "historical", "cutoff_at": "2026-12-01T03:45:00Z", "manifest_hash": "fixture-manifest-sha256",
+                                "entries": [{"key": "macro:cpi:1", "kind": "macro", "scope": {"symbol": "ETH_USDT"}, "source": "BLS",
+                                             "observed_at": "2026-12-01T04:10:00Z", "data_time": "2026-11-01",
+                                             "data_window": {"start": "2026-11-01", "end": "2026-11-30"},
+                                             "is_after_cutoff": True, "summary": "已归档美国 CPI 公布值"}]},
+                   "runtime": "model_api", "stages": {"researcher": {"status": "OK", "provider": "fixture", "model": "fixture",
+                       "output": {"hypothesis": "趋势转弱", "evidence": ["market"]}}}}
+
+BETA_ACCOUNT = {"id": "paper-1", "name": "模拟研究账户", "kind": "paper"}
+ACCOUNT_SNAPSHOT = {**BETA_ACCOUNT, "observed_at": "2026-12-01T03:45:00Z", **{
+    key: {"status": "available", "source": "ledger", "updated_at": "2026-12-01T03:40:00Z", "data": value}
+    for key, value in {"balances": {"USDT": {"available": "1000", "total": "1000"}}, "positions": [],
+                       "open_orders": [], "recent_trades": [], "risk": {"max_position_pct": 0.1},
+                       "runtime": {"status": "RUNNING"}}.items()}}
+BETA_SIGNAL = {"id": "signal-1", "group_id": "group-1", "task_id": "research-1", "origin": "research",
+               "symbol": "ETH_USDT", "direction": "LONG", "intent": "OPEN", "status": "BLOCKED", "reason": "基于冻结行情",
+               "block_reason": "EXECUTION_DISABLED", "account_id": "paper-1", "account_kind": "paper",
+               "created_at": "2026-12-01T03:45:00Z", "updated_at": "2026-12-01T03:45:00Z",
+               "valid_until": "2026-12-01T04:45:00Z", "evidence_refs": ["market:example"]}
+BETA_FACTORS = {"id": "factor-1", "name": "EMA 距离", "description": "价格偏离", "versions": [{"version": "1.0.0",
+    "language": "dsl", "status": "PUBLISHED", "source_hash": "fixture-factor-hash", "inputs": ["close"], "outputs": {"deviation": "number"},
+    "parameters": {"period": {"type": "integer", "default": 20}}, "dependencies": {}, "validation_errors": []}]}
+BETA_CALENDAR = {"cutoff_at": "2026-12-01T04:45:00Z", "status": "partial", "truncated": False, "sources": {"bls_cpi": "ok"},
+    "events": [{"event_id": "evt-1", "title": "美国 CPI", "type": "CPI", "event_day": "2026-12-01", "conflicts": [], "sources": [{
+        "older_versions_omitted": False, "versions": [{"source": "bls_cpi", "observed_at": "2026-12-01T03:45:00Z", "revision": "fixture-revision-a",
+          "values": {"actual": 0.1}}, {"source": "bls_cpi", "observed_at": "2026-12-01T04:45:00Z", "revision": "fixture-revision-b",
+          "values": {"actual": 0.3, "previous": 0.2}, "missing_reasons": {"forecast": "not_provided"}}]}]}]}
+
+ENGINE_LOGS = [
+    {"time": "2026-12-01T03:45:00+00:00", "level": "WARNING", "module": "history-only", "msg": "retained warning"},
+    *[{"time": "2026-12-01T03:46:00+00:00", "level": "INFO", "module": "engine", "msg": "engine ready"} for _ in range(100)],
+]
+
+STRATEGY_PATH = "/api/strategies/strategy-1"
+BACKTESTS_PATH = f"{STRATEGY_PATH}/backtests"
+STRATEGY = {"name": "EMA 趋势跟踪", "bot": {"id": "paper-1"}, "is_active": True, "current_version_id": "v1", "versions": [
+    {"id": "v2", "version": "2", "validation_errors": ["bad syntax"]},
+    {"id": "v1", "version": "1", "validation_errors": []},
+]}
+BACKTEST = {"id": "test-1", "strategy_version_id": "v1", "status": "PASSED", "reason": None,
+            "trade_count": 1, "total_return": 0.05, "max_drawdown": -0.0134, "metrics": {"net_return": 0.0245},
+            "dataset": {"provider": "mock", "data_source_name": "趋势场景", "symbol": "BTC_USDT", "timeframe": "1h"},
+            "created_at": "2026-12-01T03:45:00+00:00"}
+
+RESPONSES = {
+    STRATEGY_PATH: STRATEGY,
+    "/api/data-sources": [
+        {"id": "ccxt-1", "name": "公开行情", "provider": "ccxt", "enabled": True, "is_default": True, "exchange": "gate"},
+        {"id": "mock-1", "name": "趋势场景", "provider": "mock", "enabled": True, "mock_scenario": "clean_macd_long", "config": {"symbol": "ETH_USDT"}},
+        {"id": "mock-2", "name": "已禁用场景", "provider": "mock", "enabled": False},
+    ],
+    "/api/data-sources/options": {"exchanges": ["gate", "okx"], "mock_scenarios": [{"id": "clean_macd_long", "label": "Clean MACD Long"}]},
+    f"{BACKTESTS_PATH}/test-1/chart": {"signals": [
+        {"trade_id": "trade-1", "phase": "ENTRY", "direction": "LONG", "time": "2026-12-01T01:45:00Z", "price": 100},
+        {"trade_id": "trade-1", "phase": "EXIT", "direction": "LONG", "time": "2026-12-01T02:45:00Z", "price": 103, "pnl_percent": 2.45},
+    ]},
+    "/api/agent-groups": [GROUP],
+    "/api/agent-groups/group-1/runs": [RUN],
+    "/api/agent-groups/group-1/runs/run-1": RUN_DETAIL,
+    "/api/models/groups": [{"id": "models-1", "name": "用户模型组", "bindings": [{"scene_id": "scene-a", "scene_name": "research",
+                            "provider_name": "example", "model_name": "research"}]}],
+    "/api/bots/": [PAPER, LIVE],
+    "/api/sys/runtime": {"emergency_stop": True},
+    "/api/sys/logs": ENGINE_LOGS,
+    "/api/bots/paper-1": PAPER,
+    "/api/bots/paper-1/events": EVENTS,
+    "/api/bots/paper-1/runtime-logs": {"sandbox": {"container_name": "qa-bot-paper-1", "status": "running", "logs": ["sandbox ready"]}},
+    "/api/bots/paper-1/openclaw-transcripts": {"openclaw": {"transcripts": [{"file": "sessions/test.jsonl", "records": [{"role": "assistant", "text": "策略信号：HOLD"}]}]}},
+}
+
+
+def expect_activity_at_bottom_right(page, capsule):
+    expect(capsule).to_be_in_viewport()
+    box = capsule.bounding_box()
+    assert abs(page.evaluate("innerWidth") - box["x"] - box["width"] - 16) < 1
+    assert abs(page.evaluate("innerHeight") - box["y"] - box["height"] - 16) < 1
+
+
+def exercise(url):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome")
+        calls, errors, unexpected = [], [], []
+        fail_list_once = False
+        empty_groups = False
+        session_calls = 0
+        saved_groups = []
+        edited_groups = []
+        selected_group = GROUP.copy()
+        worker_available = False
+        meeting_requests = []
+        meeting_summary = None
+        conversation_rows = []
+        chat_states = {}
+        chat_requests = []
+        active_items = []
+        direct_messages = []
+        backtest_requests = []
+        research_requests = []
+        source_requests = []
+        source_rows = [item.copy() for item in RESPONSES["/api/data-sources"]]
+        fail_markets_once = True
+        architecture_path = "/api/agent-architectures"
+        custom_path = f"{architecture_path}/cn.example.market-research/0.1.0"
+        architecture_rows = []
+        architecture_source = ""
+        display_zone = "Asia/Shanghai"
+        builtin_architectures = [
+            {"id": "dsh", "name": "DeepSeek Harness (DSH)", "version": "0.2.2-rc.5", "runtime": "container", "status": "adapter_verified"},
+            {"id": "claude-code", "name": "Claude Code", "version": None, "runtime": "cli_agent", "status": "not_integrated"},
+            {"id": "openclaw", "name": "OpenClaw", "version": None, "runtime": None, "status": "legacy_only"},
+        ]
+
+        execution_settings = {"mode": "observe", "account_id": "paper-1"}
+        execution_writes = []
+        strategy_writes = []
+        draft_version = {"id": "draft-v1", "version": "1", "validation_status": "PASSED", "strategy_json": {}}
+        candidate_version = {**draft_version, "id": "v1", "strategy_json": {"promotion": {"group_id": "group-1", "account_id": "paper-1"}}}
+
+        def fixture(route):
+            nonlocal fail_list_once, session_calls, fail_markets_once, architecture_source, display_zone
+            request = route.request
+            path = request.url[len(url):].partition("?")[0]
+            if not request.url.startswith(f"{url}/"):
+                # The optional self-hosted fonts are absent in a fresh checkout.
+                if request.resource_type != "font" or urlsplit(request.url).hostname != "cdn.fontshare.com":
+                    unexpected.append(request.url)
+                return route.abort()
+            if not path.startswith("/api/"):
+                return route.continue_()
+            if path == "/api/auth/session":
+                session_calls += 1
+                return route.fulfill(json={"enabled": True, "authenticated": True})
+            calls.append(path)
+            if path == "/api/agent-groups/group-1/execution":
+                if request.method == "PUT":
+                    execution_writes.append(request.post_data_json)
+                    execution_settings.update(request.post_data_json)
+                return route.fulfill(json={**execution_settings, "group_id": "group-1", "account": ACCOUNT_SNAPSHOT, "recent_signals": [BETA_SIGNAL]})
+            if path == "/api/strategies/group-drafts":
+                return route.fulfill(json={"status": "success", "data": [{"id": "draft-1", "name": "窗口策略", "latest_version": draft_version}]})
+            if path == "/api/strategies/":
+                return route.fulfill(json={"status": "success", "data": []})
+            if path == "/api/strategies/group-drafts/draft-1/versions/draft-v1/promote":
+                assert request.method == "POST"
+                strategy_writes.append(request.post_data_json)
+                return route.fulfill(json={"status": "success", "data": {"id": "promoted-1"}})
+            if path == "/api/strategies/promoted-1":
+                return route.fulfill(json={"status": "success", "data": {**STRATEGY, "name": "窗口策略",
+                    "latest_version": candidate_version, "is_active": len(strategy_writes) == 2}})
+            if path == "/api/strategies/promoted-1/backtests":
+                return route.fulfill(json={"status": "success", "data": [BACKTEST]})
+            if path == "/api/strategies/promoted-1/versions/v1/activate":
+                assert request.method == "POST"
+                strategy_writes.append(request.post_data_json)
+                return route.fulfill(json={"status": "success", "data": {"id": "promoted-1"}})
+            beta = {
+                "/api/accounts": {"items": [BETA_ACCOUNT, {"id": "live-2", "name": "实盘账户", "kind": "live"}]},
+                "/api/accounts/paper-1": ACCOUNT_SNAPSHOT,
+                "/api/signals": {"items": [BETA_SIGNAL]},
+                "/api/signals/signal-1": {**BETA_SIGNAL, "events": [{"id": 1, "kind": "risk_decision", "payload": {"reason": "EXECUTION_DISABLED"},
+                    "created_at": "2026-12-01T03:45:00Z", "delivered_at": "2026-12-01T03:45:00Z"}]},
+                "/api/factors": {"items": [BETA_FACTORS]}, "/api/factors/factor-1": BETA_FACTORS,
+                "/api/factors/factor-1/computations": {"items": [{"id": "calc-1", "version": "1.0.0", "status": "COMPLETED", "created_at": "2026-12-01T03:45:00Z"}]},
+                "/api/factors/computations/calc-1": {"id": "calc-1", "version": "1.0.0", "status": "COMPLETED", "created_at": "2026-12-01T03:45:00Z",
+                    "output": [{"time": "2026-12-01T03:00:00Z", "values": {"deviation": 2}}]},
+                "/api/macro/sources": {"sources": {"bls_cpi": {"publisher": "BLS CPI", "coverage": "CPI-U", "kind": "original_release", "enabled": True}}, "modes": ["research", "as_of"]},
+                "/api/macro/query": BETA_CALENDAR,
+            }
+            if path in beta:
+                if path == "/api/macro/query":
+                    assert request.method == "POST" and request.post_data_json["mode"] == "research"
+                return route.fulfill(json=beta[path])
+            if path == "/api/sys/activities":
+                return route.fulfill(json={"status": "success", "data": {"items": active_items}})
+            if path == "/api/sys/version":
+                return route.fulfill(json={"status": "success", "data": {"version": "0.0.2-beta.1"}})
+            if path == "/api/sys/config/display":
+                if request.method == "PUT":
+                    display_zone = request.post_data_json["display_timezone"]
+                return route.fulfill(json={"status": "success", "data": {
+                    "display_timezone": display_zone, "timezone_options": ["Asia/Shanghai", "UTC", "America/New_York"],
+                }})
+            if path == architecture_path:
+                if request.method == "GET":
+                    return route.fulfill(json={"status": "success", "data": {"builtins": builtin_architectures, "custom": architecture_rows}})
+                assert request.method == "POST"
+                source = request.post_data
+                if source == "schema_version: 9":
+                    return route.fulfill(status=422, json={"detail": "schema_version 无效"})
+                example = (ROOT / "src/agent-architectures/example.yaml").read_text(encoding="utf-8")
+                assert source.splitlines() == example.splitlines()
+                architecture_source = source
+                record = {"id": "cn.example.market-research", "name": "我的行情研究架构", "version": "0.1.0", "runtime": "container", "status": "registered"}
+                architecture_rows.append(record)
+                return route.fulfill(status=201, json={"status": "success", "data": record})
+            if path == custom_path:
+                if request.method == "GET":
+                    return route.fulfill(json={"status": "success", "data": {"manifest": architecture_source}})
+                assert request.method == "DELETE"
+                architecture_rows.clear()
+                return route.fulfill(json={"status": "success", "data": None})
+            if path == "/api/data-sources" and request.method == "POST":
+                source_requests.append(request.post_data_json)
+                record = {"id": "mock-custom", "is_default": False, **request.post_data_json}
+                source_rows.append(record)
+                return route.fulfill(json={"status": "success", "data": record})
+            if path == "/api/data-sources" and request.method == "GET":
+                return route.fulfill(json={"status": "success", "data": source_rows})
+            if path == "/api/data-sources/mock-custom" and request.method == "PUT":
+                source_requests.append(request.post_data_json)
+                source_rows[-1].update(request.post_data_json)
+                return route.fulfill(json={"status": "success", "data": source_rows[-1]})
+            if path in ("/api/data-sources/ccxt-1/markets", "/api/data-sources/mock-1/markets"):
+                if "ccxt-1" in path:
+                    if fail_markets_once:
+                        fail_markets_once = False
+                        return route.fulfill(status=503, json={"detail": "公开行情目录暂不可用"})
+                    query = parse_qs(urlsplit(request.url).query).get("q", [""])[0]
+                    data = {"symbols": ["SOL/USDT"] if query == "SOL" else ["BTC/USDT", "ETH/USDT"], "timeframes": ["1m", "1h", "12h"], "more": not query}
+                else:
+                    data = {"symbols": ["ETH/USDT"], "timeframes": ["5m", "1h", "8h"], "more": False}
+                return route.fulfill(json={"status": "success", "data": data})
+            if request.method == "GET" and path == "/api/agent-groups/architecture-options":
+                return route.fulfill(json={"status": "success", "data": [{"id": "dsh", "name": "DeepSeek Harness (DSH)", "status": "available" if worker_available else "pending_worker"}]})
+            if request.method == "POST" and path == "/api/agent-groups/group-1/roles/judge/messages":
+                direct_messages.append(request.post_data_json)
+                return route.fulfill(status=202, json={"status": "success", "data": {"id": "direct-1"}})
+            if request.method == "GET" and path == "/api/agent-groups/group-1/workspace":
+                return route.fulfill(json={"status": "success", "data": {"items": [{"id": 1, "document_id": "note-1",
+                    "work_id": "test-meeting", "revision": 1, "kind": "note", "title": "跨角色共享笔记", "author": "researcher",
+                    "created_at": "2026-12-05T00:00:04Z", "provenance": {}}]}})
+            if request.method == "GET" and "/api/agent-groups/group-1/timeline/" in path:
+                role = path.rsplit("/", 1)[1]
+                params = parse_qs(urlsplit(request.url).query)
+                work = params.get("work", [None])[0]
+                before = int(params.get("before", [2**63])[0])
+                rows = [{**event, "work_id": event.get("work_id", "test-meeting")} for event in conversation_rows
+                        if event["role"] == role and int(event["id"]) < before]
+                if role == "judge" and direct_messages and before > 1000:
+                    rows.append({"id": "1000", "role": "judge", "work_id": "direct-1", "kind": "user_message",
+                                 "at": "2026-12-05T00:00:04Z", "data": {**direct_messages[-1], "status": "accepted"}})
+                if work:
+                    rows = [event for event in rows if event["work_id"] == work]
+                rows.sort(key=lambda event: int(event["id"]))
+                cursor = rows[-80]["id"] if len(rows) > 80 else None
+                metadata = {"test-meeting": {"kind": "meeting", "status": "COMPLETED", "as_of": "2026-12-05T00:00:00Z"},
+                            "direct-1": {"kind": "chat", "status": "QUEUED", "as_of": "2026-12-05T00:00:04Z"},
+                            "review-1": {"kind": "review", "status": "ANALYZING", "as_of": "2026-12-05T00:01:00Z"}}
+                state = chat_states.get(role)
+                live = {"work_id": "test-meeting", "state": state} if state and work in {None, "test-meeting"} else None
+                return route.fulfill(json={"status": "success", "data": {"events": rows[-80:], "live": live,
+                    "older_before": cursor, "works": metadata}})
+            if request.method == "GET" and path == "/api/agent-groups/group-1/conversation":
+                params = parse_qs(urlsplit(request.url).query)
+                if params.get("work") == ["direct-1"]:
+                    return route.fulfill(json={"status": "success", "data": {"meeting_id": "direct-1", "truncated": False,
+                        "meeting": {"kind": "chat", "status": "QUEUED", "reason": "", "result": {}, "as_of": "2026-12-05T00:00:04Z"},
+                        "events": [{"id": "direct-1", "role": "judge", "kind": "user_message", "at": "2026-12-05T00:00:04Z",
+                                    "data": {**direct_messages[-1], "status": "accepted"}}]}})
+                if "role" in params:
+                    return route.fulfill(json={"status": "success", "data": {"meeting_id": None, "events": [], "truncated": False}})
+                return route.fulfill(json={"status": "success", "data": {"meeting_id": "test-meeting" if conversation_rows else None,
+                    "events": conversation_rows, "truncated": False, "chat_states": chat_states,
+                    **({"meeting": meeting_summary} if meeting_summary else {})}})
+            if request.method == "POST" and path == "/api/agent-groups/group-1/conversation/test-meeting/researcher/messages":
+                chat_requests.append(request.post_data_json)
+                conversation_rows.append({"id": "4", "role": "researcher", "at": "2026-12-05T00:00:03Z", "kind": "user_message",
+                                          "data": {"text": chat_requests[-1]["text"], "status": "answered"}})
+                conversation_rows.append({"id": "5", "role": "researcher", "at": "2026-12-05T00:00:04Z", "kind": "message",
+                                          "data": {"text": "观察前一根收盘 K 线。"}})
+                return route.fulfill(status=202, json={"status": "success", "data": {"id": "4"}})
+            if request.method == "PUT" and path == "/api/agent-groups/group-1/meeting-settings":
+                config = request.post_data_json if request.post_data != "null" else None
+                meeting_requests.append(config)
+                selected_group["meeting_config"] = {**(config or selected_group.get("meeting_config", {})),
+                    "enabled": bool(config and config["enabled"])}
+                return route.fulfill(json={"status": "success", "data": selected_group})
+            if request.method == "PUT" and path == "/api/agent-groups/group-1":
+                edited_groups.append(request.post_data_json)
+                selected_group.update(request.post_data_json)
+                return route.fulfill(json={"status": "success", "data": selected_group})
+            if request.method == "POST" and path == "/api/agent-groups":
+                saved_groups.append(request.post_data_json)
+                return route.fulfill(json={"status": "success", "data": GROUP})
+            if request.method == "POST" and path == "/api/agent-groups/group-1/runs/run-1/recap/actions/reviewer":
+                assert "x-quantagent-admin-token" not in request.headers
+                return route.fulfill(json={"status": "success", "data": {"status": "QUEUED"}})
+            if path == RESEARCH_PATH:
+                if parse_qs(urlsplit(request.url).query).get("runtime") == ["dsh"]:
+                    return route.fulfill(json={"status": "success", "data": [{**RESEARCH, "as_of": "2026-12-06T13:00:00Z"}] if meeting_summary else []})
+                if request.method == "POST":
+                    research_requests.append(request.post_data_json)
+                    return route.fulfill(status=202, json={"status": "success", "data": {**RESEARCH, "status": "QUEUED"}})
+                return route.fulfill(json={"status": "success", "data": [RESEARCH] if research_requests else []})
+            if request.method == "GET" and path == f"{RESEARCH_PATH}/research-1":
+                count = calls.count(path)
+                if count >= 3:
+                    data = RESEARCH_DETAIL
+                else:
+                    data = {**RESEARCH, "status": "QUEUED" if count == 1 else "ANALYZING", "runtime": "model_api",
+                            "verdict": None, "stages": {}, "result": {}, "market": [], "news": []}
+                    if count == 2:
+                        data["stages"] = {"researcher": {"status": "RUNNING", "provider": "fixture", "model": "fixture"}}
+                return route.fulfill(json={"status": "success", "data": data})
+            if request.method == "GET" and path == BACKTESTS_PATH:
+                assert parse_qs(urlsplit(request.url).query) == {"limit": ["10"]}
+                return route.fulfill(json={"status": "success", "data": [BACKTEST] if len(backtest_requests) > 1 else []})
+            if request.method == "POST" and path == BACKTESTS_PATH:
+                backtest_requests.append(request.post_data_json)
+                if len(backtest_requests) == 1:
+                    return route.fulfill(status=503, json={"detail": "策略沙盒暂不可用"})
+                return route.fulfill(json={"status": "success", "data": BACKTEST})
+            if request.method != "GET" or path not in RESPONSES:
+                unexpected.append(f"{request.method} {path}")
+                return route.fulfill(status=404, json={"detail": "not found"})
+            if path == "/api/agent-groups":
+                if fail_list_once:
+                    fail_list_once = False
+                    return route.fulfill(status=503, json={"detail": "引擎暂时不可用"})
+                return route.fulfill(json={"status": "success", "data": [] if empty_groups else [selected_group]})
+            return route.fulfill(json={"status": "success", "data": RESPONSES[path]})
+
+        page = browser.new_page(viewport={"width": 1380, "height": 900}, reduced_motion="reduce")
+        page.route("**/*", fixture)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url)
+        expect(page.get_by_role("heading", name="交易工作台")).to_be_visible()
+        expect(page.get_by_role("link", name="旧控制台")).to_have_attribute("href", "/legacy/")
+        expect(page.get_by_text("已开启", exact=True)).to_be_visible()
+        initial_sessions = session_calls
+        assert initial_sessions == 1
+        page.evaluate("window.qaSameDocument = true")
+        nav = page.get_by_role("navigation", name="QuantAgent导航")
+        expect(nav.get_by_role("link", name="交易员", exact=True)).to_have_count(0)
+        nav.get_by_role("link", name="交易小组").click()
+        expect(page).to_have_url(f"{url}/groups")
+        page.get_by_role("navigation", name="当前位置").get_by_role("link", name="QuantAgent").click()
+        expect(page.get_by_role("heading", name="交易工作台")).to_be_visible()
+        assert page.evaluate("window.qaSameDocument === true"), "Workspace navigation reloaded the document"
+        assert session_calls == initial_sessions, "Workspace navigation rechecked the session"
+        expect(page.get_by_text("正在检查登录状态", exact=False)).to_have_count(0)
+        nav.get_by_role("link", name="Agent 架构").click()
+        expect(page).to_have_url(f"{url}/agent-architectures")
+        expect(page.get_by_role("heading", name="Agent 架构", exact=True, level=2)).to_be_visible()
+        expect(page.get_by_text("沙盒适配已验证", exact=True)).to_be_visible()
+        expect(page.get_by_text("仅旧版接入", exact=True)).to_be_visible()
+        expect(page.get_by_text("尚未登记自定义架构。")).to_be_visible()
+        page.get_by_role("button", name="登记架构").click()
+        form = page.get_by_role("dialog", name="登记自定义架构")
+        expect(form.get_by_label("agent.yaml")).to_have_css("font-family", re.compile(r'^"?Maple Mono'))
+        form.get_by_label("agent.yaml").fill("schema_version: 9")
+        form.get_by_role("button", name="校验并登记").click()
+        expect(form.get_by_role("alert")).to_have_text("schema_version 无效")
+        form.get_by_label("agent.yaml").fill("")
+        form.get_by_role("button", name="填入示例").click()
+        form.get_by_role("button", name="校验并登记").click()
+        page.get_by_role("button", name="查看声明：我的行情研究架构 0.1.0").click()
+        detail = page.get_by_role("dialog", name="我的行情研究架构 · v0.1.0")
+        expect(detail.get_by_label("agent.yaml")).to_have_value(architecture_source.replace("\r\n", "\n").replace("\r", "\n"))
+        expect(detail.get_by_label("agent.yaml")).not_to_be_editable()
+        detail.get_by_role("button", name="移除登记").click()
+        detail.get_by_role("button", name="确认移除").click()
+        expect(page.get_by_text("尚未登记自定义架构。")).to_be_visible()
+        page.get_by_role("navigation", name="当前位置").get_by_role("link", name="QuantAgent").click()
+        assert page.evaluate("window.qaSameDocument === true") and session_calls == initial_sessions
+        fail_list_once = True
+        page.get_by_role("link", name="查看交易小组").click()
+        expect(page).to_have_url(f"{url}/groups")
+        expect(page.get_by_role("alert")).to_contain_text("引擎暂时不可用")
+        page.get_by_role("button", name="重试").click()
+        expect(page.get_by_role("alert")).to_have_count(0)
+        expect(page.get_by_role("link", name="进入 模拟小组 A")).to_be_visible()
+        group_list = page.get_by_role("region", name="小组列表")
+        expect(group_list.get_by_text("未设置", exact=True)).to_be_visible()
+        expect(group_list.get_by_text("3 名", exact=True)).to_be_visible()
+        expect(group_list.get_by_text("个运行配置")).to_have_count(0)
+        if folder := os.getenv("QA_SCREEN_DIR"):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=Path(folder) / "quantagent-napcat-list.png")
+        page.get_by_role("link", name="进入 模拟小组 A").click()
+        left = page.get_by_role("region", name="成员对话")
+        right = page.get_by_role("complementary", name="小组管理")
+        expect(left.get_by_text("还没有研究记录。", exact=False)).to_be_visible()
+        expect(right.get_by_role("button", name="编辑小组")).to_be_visible()
+        if folder := os.getenv("QA_SCREEN_DIR"):
+            page.screenshot(path=Path(folder) / "quantagent-napcat-group-room.png")
+        assert left.bounding_box()["x"] < right.bounding_box()["x"] and left.bounding_box()["width"] > right.bounding_box()["width"]
+        expect(page.get_by_role("button", name="发起研究")).to_have_count(0)
+        expect(page.get_by_text("绑定或解绑需先停止", exact=False)).to_have_count(0)
+        right.get_by_role("link", name="运行设置与历史").click()
+        expect(page.get_by_role("link", name="查看 实盘观察员")).to_have_count(0)
+        page.get_by_role("link", name="查看 EMA 研究员").click()
+        runtime = f"{url}/groups/group-1/runtime/paper-1"
+        expect(page).to_have_url(runtime)
+        expect(page.get_by_text("EMA 趋势跟踪")).to_be_visible()
+        assert not any(path.endswith(("/events", "/runtime-logs", "/openclaw-transcripts")) for path in calls)
+        page.get_by_role("link", name="QuantAgent 事件").click()
+        expect(page.get_by_text("strategy_market_triggered", exact=False)).to_be_visible()
+        page.get_by_role("link", name="Sandbox 日志").click()
+        expect(page.get_by_text("sandbox ready")).to_be_visible()
+        page.get_by_role("link", name="OpenClaw 会话").click()
+        expect(page.get_by_text("策略信号：HOLD")).to_be_visible()
+        call_count = len(calls)
+        with page.expect_request(lambda request: request.url.endswith("/paper-1/openclaw-transcripts"), timeout=5000):
+            pass
+        assert not any(path.endswith(("/events", "/runtime-logs")) for path in calls[call_count:])
+        page.get_by_role("button", name="切换主题").click()
+        expect(page.locator("html")).to_have_class("dark")
+        page.reload()
+        expect(page.locator("html")).to_have_class("dark")
+        expect(page.get_by_text("策略信号：HOLD")).to_be_visible()
+        if folder := os.getenv("QA_SCREEN_DIR"):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=Path(folder) / "quantagent-napcat-desktop.png")
+        page.goto(f"{url}/bots/paper-1?log=openclaw")
+        expect(page).to_have_url(f"{runtime}?log=openclaw")
+        expect(page.get_by_text("策略信号：HOLD")).to_be_visible()
+        page.goto(f"{url}/bots/live-2?log=openclaw")
+        expect(page).to_have_url(f"{url}/groups")
+        page.goto(f"{url}/groups/group-1/runtime/live-2/strategies/strategy-1")
+        expect(page).to_have_url(f"{url}/groups/group-1")
+        assert STRATEGY_PATH not in calls
+        right.get_by_role("link", name="运行设置与历史").click()
+        page.get_by_role("link", name="查看 EMA 研究员").click()
+        expect(page.get_by_role("link", name="策略与回测")).to_be_visible()
+        initial_sessions = session_calls
+        page.get_by_role("link", name="策略与回测").click()
+        expect(page.get_by_role("heading", name=STRATEGY["name"])).to_be_visible()
+        expect(page.get_by_text("暂无回测记录。")).to_be_visible()
+        assert session_calls == initial_sessions, "Backtest navigation rechecked the session"
+        submit = page.get_by_role("button", name="运行回测")
+        expect(submit).to_be_disabled()
+        page.get_by_role("button", name="策略版本", exact=False).click()
+        page.get_by_role("option", name="版本 2 · 非当前版本").click()
+        expect(page.get_by_role("alert")).to_contain_text("不能回测")
+        page.get_by_role("button", name="行情数据源", exact=False).click()
+        expect(page.get_by_role("option", name="已禁用场景", exact=False)).to_have_count(0)
+        page.get_by_role("option", name="模拟 · 趋势场景").click()
+        expect(submit).to_be_disabled()
+        page.get_by_role("button", name="策略版本", exact=False).click()
+        page.get_by_role("option", name="版本 1 · 当前启用").click()
+        submit.click()
+        expect(page.get_by_role("alert")).to_contain_text("策略沙盒暂不可用")
+        assert not any(path.endswith("/chart") for path in calls)
+        submit.click()
+        expect(page.get_by_text("版本 1 · 当前启用 · 通过", exact=True)).to_be_visible()
+        expect(page.get_by_text("2.45%", exact=True)).to_be_visible()
+        expect(page.get_by_text("1.34%", exact=True)).to_be_visible()
+        assert backtest_requests == [{"version_id": "v1", "data_source_id": "mock-1", "force_refresh": True}] * 2
+        assert not any(path.endswith("/chart") for path in calls)
+        page.get_by_role("button", name="成交明细").click()
+        details = page.get_by_role("dialog", name="回测成交明细")
+        expect(details.get_by_role("cell", name="2.45%", exact=True)).to_be_visible()
+        details.get_by_role("button", name="关闭").click()
+        expect(details).to_have_count(0)
+        page.get_by_role("link", name="返回运行详情", exact=False).click()
+        expect(page).to_have_url(runtime)
+        expect(page.get_by_role("heading", name=PAPER["name"])).to_be_visible()
+        page.get_by_role("link", name="返回小组", exact=False).click()
+        expect(page).to_have_url(f"{url}/groups/group-1")
+        page.goto(f"{url}/bots/paper-1/strategies/strategy-1")
+        expect(page).to_have_url(f"{runtime}/strategies/strategy-1")
+        expect(page.get_by_text("版本 1 · 当前启用 · 通过", exact=True)).to_be_visible()
+
+        page.goto(f"{url}/groups")
+        expect(page.get_by_role("heading", name="交易小组", exact=True, level=2)).to_be_visible()
+        page.get_by_role("button", name="创建小组").click()
+        dialog = page.get_by_role("dialog", name="创建小组")
+        expect(dialog).to_be_visible()
+        dialog.get_by_label("小组名称").fill("新模拟小组")
+        expect(dialog.get_by_role("button", name="保存小组")).to_be_disabled()
+        assert not saved_groups
+        for label in ("研究员", "独立复核员", "终审员"):
+            role = dialog.get_by_role("group", name=label, exact=True)
+            expect(role.get_by_role("button", name="场景与模型", exact=False)).to_be_disabled()
+            role.get_by_role("button", name="模型组", exact=False).click()
+            page.get_by_role("option", name="用户模型组").click()
+            role.get_by_role("button", name="场景与模型", exact=False).click()
+            page.get_by_role("option", name="research · example/research").click()
+        if folder := os.getenv("QA_SCREEN_DIR"):
+            expect(page.get_by_role("listbox")).to_have_count(0)
+            page.screenshot(path=Path(folder) / "quantagent-napcat-group-form.png")
+        dialog.get_by_role("button", name="保存小组").click()
+        expect(page).to_have_url(f"{url}/groups/group-1")
+        expect(dialog).to_have_count(0)
+        assert saved_groups == [{"name": "新模拟小组", "roles": ROLE_OPTIONS,
+                                 "manifest": {"research_method": "", "evidence_order": "", "validation_steps": ""}}]
+        page.get_by_role("button", name="编辑小组").click()
+        edit = page.get_by_role("dialog", name="编辑小组")
+        expect(edit.get_by_label("小组名称")).to_have_value(GROUP["name"])
+        edit.get_by_role("button", name="小组 Agent 架构", exact=False).click()
+        expect(page.get_by_role("option")).to_have_count(2)
+        page.get_by_role("option", name="DeepSeek Harness (DSH) · 待接通").click()
+        edit.get_by_role("button", name="保存小组").click()
+        expect(edit).to_have_count(0)
+        expect(right.get_by_text("DeepSeek Harness (DSH)", exact=True)).to_be_visible()
+        expect(right.get_by_text("运行时未就绪", exact=True)).to_be_visible()
+        assert edited_groups[-1]["architecture_id"] == "dsh"
+        assert not research_requests
+        page.reload()
+        expect(right.get_by_text("DeepSeek Harness (DSH)", exact=True)).to_be_visible()
+        right.get_by_role("link", name="运行设置与历史").click()
+        expect(page).to_have_url(f"{url}/groups/group-1/settings")
+        page.get_by_text("诊断 · 旧版研究", exact=True).click()
+        page.get_by_role("button", name="发起研究").click()
+        dialog = page.get_by_role("dialog", name="发起研究")
+        expect(dialog.get_by_role("button", name="开始研究")).to_be_disabled()
+        expect(dialog.get_by_role("link", name="管理行情源")).to_have_attribute("href", "/data-sources")
+        objective = dialog.get_by_label("研究目标（选填）")
+        expect(objective).to_have_value("")
+        expect(objective).to_have_attribute("placeholder", "例如：判断是否有短线入场机会，重点看趋势、成交量和失效条件。")
+        objective.fill("检查趋势")
+        dialog.get_by_role("button", name="行情源", exact=False).click()
+        page.get_by_role("option", name="公开行情").click()
+        expect(dialog.get_by_text("公开行情目录暂不可用")).to_be_visible()
+        expect(dialog.get_by_role("button", name="开始研究")).to_be_disabled()
+        dialog.get_by_role("button", name="重试").click()
+        dialog.get_by_label("搜索交易对").fill("SOL")
+        expect(dialog.get_by_role("button", name="交易对*", exact=True)).to_be_enabled()
+        dialog.get_by_role("button", name="交易对*", exact=True).click()
+        page.get_by_role("option", name="SOL/USDT").click()
+        dialog.get_by_role("button", name="周期", exact=False).click()
+        page.get_by_role("option", name="12 小时").click()
+        expect(dialog.get_by_role("button", name="开始研究")).to_be_enabled()
+        dialog.get_by_role("button", name="行情源", exact=False).click()
+        page.get_by_role("option", name="趋势场景").click()
+        expect(dialog.get_by_text("SOL/USDT", exact=True)).to_have_count(0)
+        expect(dialog.get_by_text("12 小时", exact=True)).to_have_count(0)
+        expect(dialog.get_by_role("button", name="周期", exact=False)).to_be_enabled()
+        dialog.get_by_role("button", name="周期", exact=False).click()
+        page.get_by_role("option", name="5 分钟").click()
+        dialog.get_by_role("button", name="开始研究").click()
+        expect(page).to_have_url(f"{url}/groups/group-1/research/research-1")
+        expect(page.get_by_text("已排队", exact=True)).to_be_visible()
+        evidence = page.get_by_role("region", name="研究证据")
+        expect(evidence.get_by_text("本轮暂无证据清单。")).to_be_visible()
+        page.get_by_role("button", name="查看执行记录").click()
+        execution = page.get_by_role("dialog", name="研究执行记录")
+        expect(execution.get_by_text("本轮未启动 Bot 环境", exact=False)).to_be_visible()
+        expect(execution.get_by_text("正在等待模型返回。", exact=True)).to_be_visible(timeout=5500)
+        expect(execution.get_by_text("判断：趋势转弱", exact=True)).to_be_visible(timeout=6500)
+        execution.get_by_role("button", name="关闭").click()
+        expect(page.get_by_text("卖出 ETH_USDT", exact=True)).to_be_visible()
+        expect(evidence.get_by_text("fixture-manifest-sha256")).to_be_visible()
+        entry = evidence.get_by_role("list", name="证据时间线").get_by_role("listitem")
+        for text in ("macro:cpi:1", "BLS", "数据时间", "观察时间", "数据窗口", "截点之后", "已归档美国 CPI 公布值"):
+            expect(entry.get_by_text(text, exact=True)).to_be_visible()
+        expect(entry.get_by_text("2026-11-01", exact=True)).to_be_visible()
+        expect(page.get_by_text("本轮只记录提案，不会下单。", exact=True)).to_be_visible()
+        assert research_requests == [{"symbol": "ETH/USDT", "timeframe": "5m", "data_source_id": "mock-1", "objective": "检查趋势"}]
+        page.get_by_role("link", name="返回小组", exact=False).click()
+        expect(left.get_by_text("还没有研究记录。", exact=False)).to_be_visible()
+        conversation_rows.extend([
+            {"id": "1", "role": "researcher", "at": "2026-12-05T00:00:00Z", "kind": "message", "data": {"text": "已检查行情。"}},
+            {"id": "2", "role": "reviewer", "at": "2026-12-05T00:00:01Z", "kind": "tool_call", "data": {"name": "read"}},
+            {"id": "3", "role": "reviewer", "at": "2026-12-05T00:00:02Z", "kind": "tool_result", "data": {"text": "工具证据", "failed": False}},
+        ])
+        expect(left.get_by_text("已检查行情。", exact=True)).to_be_visible(timeout=8000)
+        expect(left.get_by_role("tabpanel")).to_have_count(1)
+        expect(left.get_by_text("调用工具 · read", exact=True)).not_to_be_visible()
+        tabs = left.get_by_role("tablist", name="角色会话")
+        researcher = tabs.get_by_role("tab", name="研究员", exact=True)
+        reviewer = tabs.get_by_role("tab", name="独立复核员", exact=True)
+        selected_bg = researcher.evaluate("tab => getComputedStyle(tab).backgroundColor")
+        assert selected_bg != reviewer.evaluate("tab => getComputedStyle(tab).backgroundColor")
+        researcher.focus()
+        researcher.press("ArrowRight")
+        expect(reviewer).to_be_focused()
+        expect(reviewer).to_have_attribute("aria-selected", "true")
+        assert reviewer.evaluate("tab => getComputedStyle(tab).backgroundColor") == selected_bg
+        assert researcher.evaluate("tab => getComputedStyle(tab).backgroundColor") != selected_bg
+        expect(tabs.locator('[data-slot="cursor"]')).to_have_count(0)
+        expect(left.get_by_text("已检查行情。", exact=True)).not_to_be_visible()
+        expect(left.get_by_text("调用工具 · read", exact=True)).to_be_visible()
+        expect(left.get_by_text("工具证据", exact=True)).not_to_be_visible()
+        left.get_by_text("工具结果", exact=False).click()
+        expect(left.get_by_text("工具证据", exact=True)).to_be_visible()
+        right.get_by_role("link", name="运行设置与历史").click()
+        page.get_by_text("诊断 · 旧版研究", exact=True).click()
+        expect(page.get_by_text("已记录提案", exact=True)).to_be_visible()
+        page.get_by_role("link", name="BTC_USDT", exact=False).click()
+        expect(page.get_by_text("结构化研究理由", exact=False)).to_be_visible()
+        expect(page.get_by_text("验证过滤条件", exact=True)).to_be_visible()
+        page.get_by_role("button", name="安排独立复核员跟进").click()
+        expect(page.get_by_text("已安排该角色跟进", exact=True)).to_be_visible()
+
+        selected_group["bot_ids"] = []
+        worker_available = True
+        page.goto(f"{url}/groups")
+        expect(group_list.get_by_text("DeepSeek Harness (DSH)", exact=True)).to_be_visible()
+        expect(group_list.get_by_text("3 名", exact=True)).to_be_visible()
+        expect(group_list.get_by_text("个运行配置")).to_have_count(0)
+        page.goto(f"{url}/groups/group-1/settings")
+        page.get_by_role("button", name="配置研究").click()
+        meeting = page.get_by_role("dialog", name="配置研究")
+        meeting.get_by_role("button", name="行情源", exact=False).click()
+        page.get_by_role("option", name="趋势场景").click()
+        expect(meeting.get_by_role("button", name="保存设置")).to_be_enabled()
+        meeting.get_by_role("button", name="保存设置").click()
+        expect(page.get_by_text("ETH/USDT · 1 小时 · 满足条件时唤醒研究员")).to_be_visible()
+        assert meeting_requests == [{"symbol": "ETH/USDT", "timeframe": "1h", "data_source_id": "mock-1", "objective": "", "mode": "event", "enabled": True}]
+        assert len(research_requests) == 1
+        meeting_summary = {"status": "COMPLETED", "reason": "", "as_of": "2026-12-05T00:00:00Z",
+                           "result": {"verdict": "DEFER", "reason": "INSUFFICIENT_EVIDENCE"}}
+        page.get_by_role("link", name="返回小组", exact=True).click()
+        summary = left.get_by_role("region", name="会议摘要")
+        expect(summary.get_by_text("历史会议 · 已完成", exact=True)).to_be_visible()
+        expect(summary.get_by_text("暂不提交", exact=True)).to_be_visible()
+        expect(summary.get_by_text("08:00:00", exact=False)).to_be_visible()
+        page.evaluate("window.qaSameDocument = true")
+        nav.get_by_role("link", name="系统管理").click()
+        page.get_by_role("button", name="显示时区", exact=False).click()
+        page.get_by_role("option", name="纽约 · America/New_York").click()
+        page.get_by_role("button", name="保存时区").click()
+        expect(page.get_by_text("显示时区已更新。", exact=True)).to_be_visible()
+        page.go_back()
+        expect(summary.get_by_text("19:00:00", exact=False)).to_be_visible()
+        assert page.evaluate("window.qaSameDocument === true")
+        nav.get_by_role("link", name="系统管理").click()
+        page.get_by_role("button", name="显示时区", exact=False).click()
+        page.get_by_role("option", name="北京时间 · Asia/Shanghai").click()
+        page.get_by_role("button", name="保存时区").click()
+        expect(page.get_by_text("显示时区已更新。", exact=True)).to_be_visible()
+        page.go_back()
+        expect(summary.get_by_text("08:00:00", exact=False)).to_be_visible()
+        right.get_by_role("link", name="运行设置与历史").click()
+        expect(page.get_by_role("link", name="ETH_USDT · 2026年12月6日 21:00:00")).to_be_visible()
+        page.go_back()
+        expect(left.get_by_text("不足两份有效独立意见，本轮未进入终审。", exact=True)).to_be_visible()
+        for role in ("研究员", "独立复核员", "终审员"):
+            left.get_by_role("tab", name=role, exact=True).click()
+            expect(left.get_by_role("textbox", name=f"发给{role}")).to_be_enabled()
+        structured = [
+            {"id": "400", "role": "researcher", "at": "2026-12-05T00:00:03Z", "kind": "message",
+             "data": {"text": "本轮观察如下。\n\n```json\n" + json.dumps({"hypothesis": "研究判断样例", "invalidation": "跌破后失效",
+                "methods_used": "量价观察", "evidence": ["market"], "proposal": None}, ensure_ascii=False) + "\n```"}},
+            {"id": "399", "role": "researcher", "at": "2026-12-05T00:00:02Z", "kind": "model_request",
+             "data": {"index": 2, "requested_max_tokens": 32768, "input_tokens": 80, "output_tokens": 42,
+                      "reasoning_tokens": 32, "stop_reason": "stop", "outcome": "forwarded", "elapsed_ms": 1294}},
+            {"id": "404", "role": "researcher", "at": "2026-12-05T00:00:03Z", "kind": "status",
+             "data": {"status": "retrying", "reason": "DSH_INVALID_REPLY", "attempt": 2, "max_attempts": 3}},
+            {"id": "401", "role": "reviewer", "at": "2026-12-05T00:00:04Z", "kind": "message",
+             "data": {"text": json.dumps({"reason": "复评理由样例", "action": "HOLD", "disposition": "MAINTAIN",
+                "evidence": ["market"]}, ensure_ascii=False)}},
+            {"id": "403", "role": "judge", "at": "2026-12-05T00:00:04Z", "kind": "tool_result",
+             "data": {"text": '<path>/workspace/evidence.json</path>\n<content>raw candle contents</content>', "failed": False}},
+        ]
+        conversation_rows.extend(structured)
+        meeting_summary["stages"] = {"judge": {"status": "FAILED", "reason": "DSH_MODEL_RATE_LIMITED"}}
+        meeting_summary["result"]["reason"] = "DSH_JUDGMENT_INCOMPLETE"
+        left.get_by_role("tab", name="研究员", exact=True).click()
+        expect(left.get_by_text("历史会议 · 未完成", exact=True)).to_be_visible(timeout=8000)
+        overview_errors = left.get_by_role("list", name="运行错误", exact=True).first
+        expect(overview_errors.get_by_text("终审员失败：", exact=True)).to_be_visible()
+        expect(overview_errors.get_by_text("DSH_MODEL_RATE_LIMITED", exact=True)).to_be_visible()
+        expect(left.get_by_text("主要判断", exact=True)).to_be_visible()
+        expect(left.get_by_text("研究判断样例", exact=True)).to_be_visible()
+        expect(left.get_by_text("本轮观察如下。", exact=True)).to_be_visible()
+        left.get_by_text("模型请求 #2 · 正常结束 · 1.29 秒", exact=True).click()
+        expect(left.get_by_text("推理用量：32 tokens", exact=True)).to_be_visible()
+        expect(left.get_by_text("实际输出：42 tokens", exact=True)).to_be_visible()
+
+        expect(left.get_by_text('"hypothesis"', exact=False)).to_have_count(0)
+        # A newer review becomes the summary, but it must not replace the researcher's actual timeline.
+        previous_summary = meeting_summary
+        meeting_summary = {"status": "ANALYZING", "reason": "", "kind": "review", "as_of": "2026-12-05T00:01:00Z", "result": {}}
+        expect(summary.get_by_text("正式评审 · 运行中", exact=True)).to_be_visible(timeout=8000)
+        expect(left.get_by_text("研究判断样例", exact=True)).to_be_visible()
+        meeting_summary = previous_summary
+        expect(left.get_by_text("第 2/3 次尝试", exact=False)).to_be_visible()
+        expect(left.get_by_role("region", name="研究员对话").get_by_text("行情 K 线", exact=True)).to_be_visible()
+        expect(left.get_by_text("原始 JSON", exact=True)).to_have_count(0)
+        expect(summary.get_by_text("时间", exact=True)).to_be_visible()
+        expect(right.get_by_text("自动研究", exact=True)).to_be_visible()
+        expect(right.get_by_text("ETH/USDT · 1h", exact=True)).to_be_visible()
+        left.get_by_role("tab", name="独立复核员", exact=True).click()
+        expect(left.get_by_text("复评 · 维持原判", exact=True)).to_be_visible()
+        expect(left.get_by_text("观望", exact=True)).to_be_visible()
+        left.get_by_role("tab", name="终审员", exact=True).click()
+        judge_panel = left.get_by_role("region", name="终审员对话")
+        expect(judge_panel.get_by_text("已读取本轮证据", exact=True)).to_be_visible()
+        expect(judge_panel.get_by_text("raw candle contents", exact=False)).to_have_count(0)
+        expect(left.get_by_text("DSH_MODEL_RATE_LIMITED", exact=True)).to_have_count(1)
+        meeting_summary["stages"] = {"reviewer": {"status": "FAILED", "reason": "DSH_TURN_FAILED",
+            "initial_complete": True, "diagnostic": {"end_kind": "error", "error_code": "STREAM_CLOSED", "turn": 2}}}
+        expect(overview_errors.get_by_text("独立复核员 · 复评失败：", exact=True)).to_be_visible(timeout=8000)
+        expect(overview_errors.get_by_text("运行时报告错误 · 响应流提前关闭", exact=False)).to_be_visible()
+        expect(overview_errors.get_by_text("DSH_TURN_FAILED", exact=True)).to_have_count(1)
+        meeting_summary["stages"] = {"reviewer": {"status": "FAILED", "reason": "DSH_PROMPT_TOO_LONG", "initial_complete": True,
+            "diagnostic": {"end_kind": "preflight", "stage": "reassessment", "prompt_chars": 15132, "limit_chars": 12000}}}
+        expect(overview_errors.get_by_text("揭盲复评 · QA 发送前拦截 · 15,132 / 12,000 字符", exact=False)).to_be_visible(timeout=8000)
+        del conversation_rows[-len(structured):]
+        del meeting_summary["stages"]
+        meeting_summary["result"]["reason"] = "终审决定维持观望。"
+        expect(summary.get_by_text("历史会议 · 已完成", exact=True)).to_be_visible(timeout=8000)
+        expect(summary.get_by_text("暂不提交", exact=True)).to_be_visible()
+        expect(left.get_by_text("终审决定维持观望。", exact=True)).to_be_visible()
+        judge_reply = {"id": "402", "role": "judge", "at": "2026-12-05T00:00:05Z", "kind": "message",
+                      "data": {"text": json.dumps({"verdict": "DEFER", "reason": "主动暂缓理由", "evidence": ["market"]}, ensure_ascii=False)}}
+        conversation_rows.append(judge_reply)
+        expect(left.get_by_text("终审 · 暂缓", exact=True)).to_be_visible(timeout=8000)
+        expect(left.get_by_text("主动暂缓理由", exact=True)).to_be_visible()
+        conversation_rows.remove(judge_reply)
+        chat_states["researcher"] = "ready"
+        left.get_by_role("tab", name="研究员", exact=True).click()
+        expect(left.get_by_text("在线", exact=True)).to_be_visible(timeout=8000)
+        prompt = left.get_by_role("textbox", name="发给研究员")
+        expect(prompt).to_be_enabled()
+        prompt.fill("你依据哪根 K 线？")
+        left.get_by_role("tab", name="独立复核员").click()
+        expect(left.get_by_role("textbox", name="发给独立复核员")).to_be_enabled()
+        expect(left.get_by_role("textbox", name="发给研究员")).not_to_be_visible()
+        left.get_by_role("tab", name="研究员", exact=True).click()
+        expect(prompt).to_have_value("你依据哪根 K 线？")
+        prompt.press("End")
+        prompt.press("Shift+Enter")
+        prompt.press_sequentially("Please explain.")
+        assert chat_requests == []
+        prompt.press("Enter")
+        transcript = left.get_by_role("region", name="研究员对话")
+        expect(transcript.get_by_text("你依据哪根 K 线？ Please explain.", exact=True)).to_be_visible()
+        expect(transcript.get_by_text("观察前一根收盘 K 线。", exact=True)).to_be_visible()
+        assert chat_requests == [{"text": "你依据哪根 K 线？\nPlease explain."}]
+        if folder := os.getenv("QA_SCREEN_DIR"):
+            page.screenshot(path=Path(folder) / "quantagent-sandbox-conversation.png", animations="disabled")
+        long_history = [{"id": str(i), "role": "researcher", "at": "2026-12-05T00:00:05Z", "kind": "message",
+                         "data": {"text": f"会话历史 {i}"}} for i in range(6, 121)]
+        conversation_rows.extend(long_history)
+        log = transcript.locator('[aria-label="研究员消息记录"]')
+        expect(log.get_by_text("会话历史 120", exact=True)).to_be_in_viewport()
+        expect(left.get_by_role("button", name="发送", exact=True)).to_be_in_viewport()
+        log.evaluate("""async element => {
+            element.scrollTop = 100;
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }""")
+        left.get_by_role("tab", name="独立复核员").click()
+        left.get_by_role("tab", name="研究员", exact=True).click()
+        expect(log.get_by_text("会话历史 6", exact=True)).to_have_count(0)
+        log.get_by_role("button", name="加载更早消息").click()
+        expect(log.get_by_text("会话历史 6", exact=True)).to_be_attached()
+        assert log.evaluate("element => element.scrollTop") >= 100
+        del conversation_rows[-len(long_history):]
+        right.get_by_role("link", name="运行设置与历史").click()
+        page.get_by_role("button", name="暂停自动研究").click()
+        expect(page.get_by_text("自动研究已暂停；仍可手动提交议题。")).to_be_visible()
+        assert meeting_requests[-1] is None
+
+        sessions_before_sources = session_calls
+        page.get_by_role("link", name="行情源", exact=True).click()
+        expect(page.get_by_role("heading", name="行情源", exact=True)).to_be_visible()
+        page.get_by_role("button", name="添加行情源").click()
+        editor = page.get_by_role("dialog", name="添加行情源")
+        editor.get_by_label("名称", exact=True).fill("BTC 行情场景")
+        editor.get_by_role("button", name="类型", exact=False).click()
+        page.get_by_role("option", name="Mock", exact=True).click()
+        editor.get_by_label("交易对（选填）").fill("BTC/USDT")
+        editor.get_by_role("button", name="保存").click()
+        expect(page.get_by_text("BTC 行情场景", exact=True)).to_be_visible()
+        assert source_requests[0]["config"] == {"symbol": "BTC_USDT"}
+        page.get_by_role("button", name="编辑 BTC 行情场景").click()
+        editor = page.get_by_role("dialog", name="编辑行情源")
+        editor.get_by_text("启用", exact=True).click()
+        editor.get_by_role("button", name="保存").click()
+        expect(page.get_by_role("dialog", name="编辑行情源")).to_have_count(0)
+        assert source_requests[-1]["enabled"] is False
+        assert session_calls == sessions_before_sources
+
+        page.goto(f"{url}/groups/group-1")
+        expect(left.get_by_role("button", name="角色对话")).to_have_count(0)
+        expect(left.get_by_role("button", name="研究与评审")).to_have_count(0)
+        left.get_by_role("tab", name="终审员", exact=True).click()
+        direct = left.get_by_role("textbox", name="发给终审员")
+        direct.fill("请解释最后判断")
+        direct.press("Enter")
+        expect(page).to_have_url(f"{url}/groups/group-1?role=judge")
+        expect(left.get_by_text("请解释最后判断", exact=True)).to_be_visible()
+        page.get_by_role("link", name="共享工作区", exact=True).click()
+        expect(page.get_by_text("跨角色共享笔记", exact=True)).to_be_visible()
+        active_items[:] = [{"run_id": "test-run", "revision": 1, "kind": "conversation", "group_id": "group-1",
+                           "group_name": "观察小组", "target_id": "direct-1", "role": "judge", "phase": "generating"}]
+        capsule = page.get_by_role("complementary", name="Agent 活动")
+        expect(capsule.get_by_text("生成中", exact=True)).to_be_visible(timeout=8000)
+        expect_activity_at_bottom_right(page, capsule)
+        expect(page.locator("header").get_by_text("0.0.2-beta.1", exact=True)).to_be_visible()
+        nav.get_by_role("link", name="系统管理").click()
+        expect(capsule.get_by_text("生成中", exact=True)).to_be_visible()
+        expect(page.get_by_text("QuantAgent 0.0.2-beta.1")).to_be_visible()
+        active_items[0].update(revision=2, phase="tool_running", tool="qa_workspace")
+        expect(capsule.get_by_text("调用工具", exact=True)).to_be_visible(timeout=8000)
+        capsule.get_by_role("link", name="观察小组", exact=False).click()
+        expect(page).to_have_url(f"{url}/groups/group-1?work=direct-1&role=judge")
+        judge_tab = left.get_by_role("tab", name="终审员", exact=True)
+        judge_status = left.get_by_role("region", name="终审员对话").get_by_role("status")
+        role_spinner = judge_tab.locator('[title="调用工具"] [aria-hidden="true"]')
+        expect(role_spinner).to_be_visible()
+        # The desktop context requests reduced motion. The role spinner still indicates live work.
+        expect(role_spinner.locator('[class*="animate-spinner"]').first).not_to_have_css("animation-name", "none")
+        expect(judge_status.get_by_text("调用工具", exact=True)).to_be_visible()
+        expect(left.get_by_role("tab", name="独立复核员", exact=True).locator('[title="调用工具"]')).to_have_count(0)
+        page.goto(f"{url}/groups/group-1?work=meeting-1&role=judge")
+        expect(capsule.get_by_text("调用工具", exact=True)).to_be_visible(timeout=8000)
+        expect(judge_tab.locator('[title="调用工具"]')).to_have_count(0)
+        capsule.get_by_role("link", name="观察小组", exact=False).click()
+        expect(judge_tab.locator('[title="调用工具"]')).to_be_visible()
+        expect_activity_at_bottom_right(page, capsule)
+        send_button = left.get_by_role("button", name="发送", exact=True)
+        expect(send_button).to_be_in_viewport()
+        send_box = send_button.bounding_box()
+        assert send_box["y"] + send_box["height"] <= capsule.bounding_box()["y"]
+        active_items[0].update(revision=3, phase="failed", error="DSH_PROMPT_TOO_LONG",
+                               prompt_budget={"stage": "judge", "prompt_chars": 15132, "limit_chars": 12000})
+        expect(capsule.get_by_text("终审 · QA 发送前拦截 · 15,132 / 12,000 字符", exact=True)).to_be_visible(timeout=8000)
+        expect(judge_tab.locator('[title="调用工具"]')).to_have_count(0)
+        expect(judge_status.get_by_text("调用工具", exact=True)).to_have_count(0)
+        active_items.clear()
+        expect(capsule).to_have_count(0, timeout=8000)
+
+        mobile = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        mobile.route("**/*", fixture)
+        mobile.on("pageerror", lambda error: errors.append(str(error)))
+        mobile.goto(f"{url}/bots")
+        expect(mobile).to_have_url(f"{url}/groups")
+        expect(mobile.get_by_role("heading", name="交易小组", exact=True, level=2)).to_be_visible()
+        mobile.evaluate("window.qaSameDocument = true")
+        initial_sessions = session_calls
+        mobile.get_by_role("button", name="展开导航").click()
+        mobile.get_by_role("link", name="工作台概览").click()
+        expect(mobile.get_by_role("button", name="展开导航")).to_be_visible()
+        expect(mobile.get_by_role("heading", name="交易工作台")).to_be_visible()
+        assert mobile.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+        assert mobile.evaluate("window.qaSameDocument === true")
+        assert session_calls == initial_sessions
+        active_items.append({"run_id": "mobile-run", "revision": 1, "kind": "conversation", "group_id": "group-1",
+                             "group_name": "观察小组", "target_id": "direct-1", "role": "judge", "phase": "generating"})
+        mobile.goto(f"{url}/groups/group-1")
+        mobile_left = mobile.get_by_role("region", name="成员对话")
+        mobile_right = mobile.get_by_role("complementary", name="小组管理")
+        expect(mobile_left.get_by_text("已检查行情。", exact=True)).to_be_visible()
+        expect(mobile_left.get_by_role("tab", name="终审员", exact=True).locator('[title="生成中"] [aria-hidden="true"]')).to_be_visible()
+        mobile_send = mobile_left.get_by_role("button", name="发送", exact=True)
+        expect(mobile_send).to_be_in_viewport()
+        mobile_capsule = mobile.get_by_role("complementary", name="Agent 活动")
+        expect_activity_at_bottom_right(mobile, mobile_capsule)
+        send_box = mobile_send.bounding_box()
+        assert send_box["y"] + send_box["height"] <= mobile_capsule.bounding_box()["y"]
+        expect(mobile.locator("header").get_by_text("0.0.2-beta.1", exact=True)).to_be_in_viewport()
+        active_items.clear()
+        if folder := os.getenv("QA_SCREEN_DIR"):
+            mobile.screenshot(path=Path(folder) / "quantagent-sandbox-conversation-mobile.png", animations="disabled")
+        expect(mobile_right.get_by_role("button", name="编辑小组")).to_be_visible()
+        assert mobile_left.bounding_box()["y"] < mobile_right.bounding_box()["y"]
+        mobile.goto(f"{url}/groups/group-1/runs/run-1")
+        expect(mobile.get_by_text("已证实事实", exact=False)).to_be_visible()
+        assert mobile.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+        empty_groups = True
+        page.goto(f"{url}/groups")
+        expect(page.get_by_text("还没有交易小组。", exact=True)).to_be_visible()
+        empty_groups = False
+        beta = browser.new_page(viewport={"width": 1380, "height": 900}, reduced_motion="reduce")
+        beta.route("**/*", fixture)
+        beta.on("pageerror", lambda error: errors.append(str(error)))
+        beta.goto(f"{url}/groups/group-1")
+        right = beta.get_by_role("complementary", name="小组管理")
+        expect(right.get_by_text("观察模式", exact=True)).to_be_visible()
+        right.get_by_role("link", name="模拟研究账户").click()
+        expect(beta.get_by_role("heading", name="模拟研究账户")).to_be_visible()
+        expect(beta.get_by_text("数据时间", exact=False).first).to_be_visible()
+        beta.get_by_role("link", name="交易信号", exact=True).click()
+        beta.get_by_role("link", name="ETH_USDT · OPEN").click()
+        expect(beta.get_by_text("风控处理", exact=True)).to_be_visible()
+        expect(beta.get_by_text("已反馈", exact=False)).to_be_visible()
+        beta.goto(f"{url}/groups/group-1/settings")
+        beta.get_by_role("button", name=re.compile("执行模式")).click()
+        beta.get_by_role("option", name="模拟执行").click()
+        beta.get_by_role("button", name="保存执行设置").click()
+        expect(beta.get_by_text("已保存。", exact=True)).to_be_visible()
+        assert execution_writes == [{"mode": "paper", "account_id": "paper-1"}]
+        beta.get_by_role("button", name="登记为待回测版本").click()
+        beta.get_by_role("dialog", name="登记策略版本").get_by_role("button", name="确认登记").click()
+        expect(beta).to_have_url(f"{url}/groups/group-1/settings/strategies/promoted-1")
+        expect(beta.get_by_role("heading", name="窗口策略")).to_be_visible()
+        beta.get_by_role("button", name="启用此版本").click()
+        beta.get_by_role("dialog", name="启用策略版本").get_by_role("button", name="确认启用").click()
+        expect(beta.get_by_text("版本 1 · 当前启用 · 通过")).to_be_visible()
+        assert strategy_writes == [{"account_id": "paper-1"}, {"backtest_id": "test-1"}]
+        beta.get_by_role("link", name="因子中心", exact=True).click()
+        beta.get_by_role("link", name="EMA 距离").click()
+        expect(beta.get_by_text("fixture-factor-hash")).to_be_visible()
+        beta.get_by_role("button", name="查看结果").click()
+        output = beta.get_by_role("dialog", name="因子计算结果")
+        expect(output.get_by_text("deviation = 2")).to_be_visible()
+        output.get_by_role("button", name="关闭").click()
+        beta.get_by_role("link", name="宏观日历", exact=True).click()
+        beta.get_by_role("button", name="查询日历").click()
+        expect(beta.get_by_text("fixture-revision-b")).to_be_visible()
+        expect(beta.get_by_text("缺失原因", exact=False)).to_be_visible()
+        beta.get_by_text("查看历史版本").click()
+        expect(beta.get_by_text("fixture-revision-a")).to_be_visible()
+        beta.get_by_role("link", name="数据源设置").click()
+        expect(beta.get_by_text("BLS CPI", exact=True)).to_be_visible()
+        beta.set_viewport_size({"width": 390, "height": 844})
+        beta.goto(f"{url}/groups/group-1/research/research-1")
+        expect(beta.get_by_role("region", name="研究证据").get_by_text("截点之后")).to_be_visible()
+        assert beta.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+        beta.close()
+        exercise_model_settings(browser, url, fixture, errors)
+        exercise_system_logs(browser, url, fixture, errors)
+        exercise_login(browser, url, errors)
+        assert not errors, errors
+        assert not unexpected, unexpected
+        browser.close()
+
+
+def exercise_model_settings(browser, url, fallback, errors):
+    providers, groups = [], []
+    scenes = [
+        {"id": "scene-a", "name": "strategy_research", "description": "Role fixture", "is_builtin": True},
+        {"id": "scene-b", "name": "risk_management", "description": None, "is_builtin": True},
+    ]
+    groups.append({"id": "builtin", "name": "Default Gemini Hybrid", "description": "[unverified_builtin] Legacy description",
+                   "config_status": "unverified_builtin", "bindings": [], "fallbacks": [], "is_default": True})
+    secret = "fixture-key-not-for-rendering"
+    binding = {"scene_id": "scene-a", "provider_id": "model-provider", "model_name": "test/research"}
+
+    def fixture(route):
+        request = route.request
+        path = urlsplit(request.url).path
+        method = request.method
+        if not path.startswith("/api/models/"):
+            return fallback(route)
+        data = request.post_data_json if request.post_data else None
+        if path == "/api/models/providers" and method == "GET":
+            result = providers
+        elif path == "/api/models/providers" and method == "POST":
+            assert data == {"name": "example", "base_url": "https://fixture.invalid/v1", "description": ""}
+            result = {**data, "id": "model-provider", "has_api_key": False, "api_key_masked": "", "last_models": []}
+            providers.append(result)
+        elif path == "/api/models/providers/model-provider/key" and method == "PUT":
+            assert data == {"api_key": secret}
+            result = providers[0]
+            result.update(has_api_key=True, api_key_masked="fixt...ring")
+        elif path == "/api/models/providers/model-provider/test" and method == "POST":
+            assert data is None and providers[0]["has_api_key"]
+            providers[0]["last_models"] = ["test/research"]
+            result = {"count": 1, "models": ["test/research"]}
+        elif path == "/api/models/scenes" and method == "GET":
+            result = scenes
+        elif path == "/api/models/groups" and method == "GET":
+            result = groups
+        elif path == "/api/models/groups" and method == "POST":
+            assert data == {"name": "新模型组", "description": "", "is_default": False, "bindings": [binding], "fallbacks": []}
+            result = {**data, "id": "models-1", "config_status": "configured", "bindings": [
+                {**binding, "scene_name": "strategy_research", "provider_name": "example"},
+            ]}
+            groups.append(result)
+        elif path == "/api/models/groups/models-1" and method == "PUT":
+            assert data['is_default'] is True and data['fallbacks'] == [{**binding, "priority": 2, "enabled": False}]
+            result = groups[1]
+            assert data['bindings'] == [binding] and data['description'] == '已有描述'
+            result.update(name=data['name'])
+        else:
+            raise AssertionError(f"Unexpected route {method} {path}")
+        return route.fulfill(json={"status": "success", "data": result})
+
+    def choose(page, parent, label, value):
+        parent.get_by_role("button", name=label, exact=False).click()
+        page.get_by_role("option", name=value, exact=True).click()
+
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, color_scheme="dark")
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route("**/*", fixture)
+    page.goto(f"{url}/groups")
+    page.get_by_role("link", name="配置供应商、Key 与模型组").click()
+    expect(page.get_by_role("heading", name="AI 模型管理", level=2)).to_be_visible()
+    page.get_by_role("button", name="添加供应商").click()
+    form = page.get_by_role("dialog", name="添加供应商")
+    form.get_by_label("供应商名称").fill("example")
+    form.get_by_label("API 地址").fill("https://fixture.invalid/v1")
+    form.get_by_role("button", name="保存").click()
+    expect(page.get_by_role("button", name="测试连接并拉取模型")).to_be_disabled()
+    page.get_by_role("button", name="设置 Key").click()
+    form = page.get_by_role("dialog", name="设置 Key：example")
+    expect(form.get_by_label("新 API Key")).to_have_attribute("type", "password")
+    form.get_by_label("新 API Key").fill(secret)
+    form.get_by_role("button", name="保存").click()
+    expect(page.get_by_text("Key：fixt...ring", exact=True)).to_be_visible()
+    expect(page.get_by_text(secret)).to_have_count(0)
+    page.get_by_role("button", name="测试连接并拉取模型").click()
+    expect(page.get_by_text("已拉取 1 个模型", exact=True)).to_be_visible()
+    page.get_by_role("tab", name="模型组").click()
+    expect(page.get_by_text("内置配置，尚未验证", exact=True)).to_be_visible()
+    expect(page.get_by_text("Legacy description", exact=False)).to_have_count(0)
+    expect(page.get_by_text("添加供应商、保存 Key", exact=False)).to_have_count(0)
+    page.get_by_role("button", name="创建模型组").click()
+    form = page.get_by_role("dialog", name="创建模型组")
+    form.get_by_label("模型组名称").fill("新模型组")
+    expect(form.get_by_role("group", name="场景绑定", exact=True)).to_have_count(1)
+    expect(form.get_by_role("textbox", name="描述")).to_have_count(0)
+    row = form.get_by_role("group", name="场景绑定", exact=True)
+    choose(page, row, "场景", "策略研究")
+    choose(page, row, "供应商", "example")
+    choose(page, row, "模型", "test/research")
+    if folder := os.getenv("QA_SCREEN_DIR"):
+        form.screenshot(path=Path(folder) / "quantagent-model-group-compact.png")
+    form.get_by_role("button", name="添加场景").click()
+    second = form.get_by_role("group", name="场景绑定 2", exact=True)
+    second.get_by_role("button", name="场景", exact=False).click()
+    expect(page.get_by_role("option", name="策略研究", exact=True)).to_have_count(0)
+    page.get_by_role("option", name="风险管理", exact=True).click()
+    form.get_by_role("button", name="保存").click()
+    expect(form.get_by_role("alert")).to_contain_text("请补全场景")
+    second.get_by_role("button", name="移除此绑定").click()
+    expect(form.get_by_role("group", name="场景绑定", exact=True)).to_have_count(1)
+    form.get_by_role("button", name="保存").click()
+    expect(page.get_by_text("已绑定 1 个场景", exact=True)).to_be_visible()
+    expect(page.get_by_text("strategy_research · example/test/research", exact=True)).to_have_count(0)
+    # Simulate a legacy edit between visits. Hidden fields must survive saving.
+    groups[1].update(is_default=True, description="已有描述", fallbacks=[{**binding, "priority": 2, "enabled": False}])
+    page.reload()
+    page.get_by_role("tab", name="模型组").click()
+    page.get_by_role("button", name="编辑模型组").last.click()
+    form = page.get_by_role("dialog", name="编辑模型组")
+    form.get_by_label("模型组名称").fill("已编辑模型组")
+    expect(form.get_by_role("textbox", name="描述")).to_have_count(0)
+    form.get_by_role("button", name="描述（选填）").click()
+    expect(form.get_by_role("textbox", name="描述")).to_have_value("已有描述")
+    form.get_by_role("button", name="收起描述").click()
+    form.get_by_role("button", name="保存").click()
+    expect(page.get_by_text("已编辑模型组", exact=True)).to_be_visible()
+    page.get_by_role("link", name="返回交易小组").click()
+    page.get_by_role("button", name="创建小组").click()
+    form = page.get_by_role("dialog", name="创建小组")
+    form.get_by_label("小组名称").fill("使用新模型组的小组")
+    for label in ("研究员", "独立复核员", "终审员"):
+        role = form.get_by_role("group", name=label, exact=True)
+        choose(page, role, "模型组", "已编辑模型组")
+        choose(page, role, "场景与模型", "strategy_research · example/test/research")
+    expect(form.get_by_role("button", name="保存小组")).to_be_enabled()
+    page.close()
+
+    mobile = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    mobile.on("pageerror", lambda error: errors.append(str(error)))
+    mobile.route("**/*", fixture)
+    mobile.goto(f"{url}/models")
+    expect(mobile.get_by_role("heading", name="AI 模型管理", level=2)).to_be_visible()
+    assert mobile.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    mobile.get_by_role("tab", name="模型组").click()
+    mobile.get_by_role("button", name="创建模型组").click()
+    mobile_form = mobile.get_by_role("dialog", name="创建模型组")
+    expect(mobile_form.get_by_role("group", name="场景绑定", exact=True)).to_be_visible()
+    assert mobile_form.evaluate("el => el.scrollWidth <= el.clientWidth")
+    mobile.close()
+
+
+def exercise_system_logs(browser, url, fixture, errors):
+    initial_cursor, second_cursor = "a" * 32, "b" * 32
+    initial = {"time": "2026-12-01T03:47:00+00:00", "level": "INFO", "module": "engine", "msg": "stream ready"}
+    later = {**initial, "level": "SUCCESS", "msg": "GET /api/sys/runtime -> 200"}
+    polls = []
+    publish = False
+    fail_next_poll = False
+
+    def logs_fixture(route):
+        nonlocal fail_next_poll
+        request = urlsplit(route.request.url)
+        if request.path != "/api/sys/logs/live":
+            return fixture(route)
+        after = parse_qs(request.query).get("after", [None])[0]
+        polls.append(after)
+        if fail_next_poll:
+            fail_next_poll = False
+            return route.fulfill(status=503, json={})
+        if after is None:
+            batch = {"entries": [initial], "cursor": initial_cursor, "reset": True}
+        elif after == initial_cursor and publish:
+            batch = {"entries": [later], "cursor": second_cursor, "reset": False}
+        else:
+            batch = {"entries": [], "cursor": after, "reset": False}
+        return route.fulfill(json={"status": "success", "data": batch})
+
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="no-preference")
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route("**/*", logs_fixture)
+    page.goto(url)
+    expect(page.get_by_role("heading", name="交易工作台")).to_be_visible()
+    page.evaluate("""() => {
+        window.mainOpacity = [];
+        window.initialNav = document.querySelector('nav[aria-label="QuantAgent导航"]');
+        new MutationObserver(records => {
+            for (const record of records) {
+                const nodes = record.type === 'attributes' ? [record.target] : [...record.addedNodes];
+                for (const node of nodes) if (node instanceof HTMLElement && node.matches('main.nw-content')) {
+                    window.mainOpacity.push(Number(node.style.opacity));
+                }
+            }
+        }).observe(document.getElementById('root'), {subtree: true, childList: true, attributes: true, attributeFilter: ['style']});
+    }""")
+    page.get_by_role("link", name="系统日志").click()
+    expect(page).to_have_url(f"{url}/logs")
+    expect(page.get_by_text("实时日志已连接")).to_be_visible()
+    expect(page.locator(".xterm-rows")).to_contain_text("stream ready")
+    expect(page.locator(".xterm-rows")).to_have_css("font-family", re.compile(r'^"?Maple Mono'))
+    expect(page.locator(".xterm-rows")).to_contain_text("11:47:00")
+    page.wait_for_function("window.mainOpacity.some(value => value > 0 && value < 1)")
+    assert page.evaluate("""window.initialNav === document.querySelector('nav[aria-label="QuantAgent导航"]')""")
+    page.evaluate("window.logsMain = document.querySelector('main.nw-content')")
+    page.get_by_role("button", name="清空视图").click()
+    expect(page.locator(".xterm-rows")).not_to_contain_text("stream ready")
+    publish = True
+    fail_next_poll = True
+    expect(page.get_by_text("正在自动重试", exact=False)).to_be_visible()
+    expect(page.locator(".xterm-rows")).to_contain_text("GET /api/sys/runtime -> 200", timeout=8000)
+    expect(page.locator(".xterm-rows")).not_to_contain_text("stream ready")
+    expect(page.get_by_text("实时日志已连接")).to_be_visible()
+    assert polls.count(initial_cursor) == 2
+    page.get_by_role("button", name="重新连接").click()
+    expect(page.locator(".xterm-rows")).to_contain_text("stream ready")
+    assert polls.count(None) == 2
+
+    page.get_by_role("tab", name="历史日志").click()
+    poll_count = len(polls)
+    expect(page.locator(".xterm-rows")).to_contain_text("engine ready")
+    expect(page.get_by_text("第 1 / 2 页")).to_be_visible()
+    page.get_by_role("button", name="下一页").click()
+    expect(page.get_by_text("第 2 / 2 页")).to_be_visible()
+    page.get_by_role("button", name="来源", exact=False).click()
+    page.get_by_role("option", name="history-only").click()
+    expect(page.locator(".xterm-rows")).to_contain_text("retained warning")
+    expect(page.locator(".xterm-rows")).to_contain_text("11:45:00")
+    expect(page.get_by_text("第 1 / 1 页")).to_be_visible()
+    with page.expect_download() as download:
+        page.get_by_role("button", name="下载日志").click()
+    assert download.value.suggested_filename == "quantagent-engine.log"
+    assert page.evaluate("window.logsMain === document.querySelector('main.nw-content')")
+    page.wait_for_timeout(1600)  # Allow one poll interval to detect a leaked subscription.
+    assert len(polls) == poll_count
+    page.get_by_role("link", name="工作台概览").click()
+    expect(page.get_by_role("heading", name="交易工作台")).to_be_visible()
+    page.close()
+
+    mobile = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+    mobile.on("pageerror", lambda error: errors.append(str(error)))
+    mobile.route("**/*", logs_fixture)
+    mobile.goto(f"{url}/logs")
+    expect(mobile.locator(".xterm-rows")).to_contain_text("stream ready")
+    assert mobile.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    mobile.get_by_role("tab", name="历史日志").click()
+    expect(mobile.locator(".xterm-rows")).to_contain_text("engine ready")
+    assert mobile.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    mobile.close()
+
+
+def exercise_login(browser, url, errors):
+    authenticated = False
+    fail_session = True
+    session_count = 0
+    page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def fixture(route):
+        nonlocal authenticated, session_count, fail_session
+        request = route.request
+        path = request.url[len(url):].partition("?")[0]
+        if path == "/api/auth/session":
+            session_count += 1
+            if fail_session:
+                fail_session = False
+                return route.fulfill(status=503, json={})
+            return route.fulfill(json={"enabled": True, "authenticated": authenticated})
+        if path == "/api/macro/sources" and authenticated:
+            return route.fulfill(json={"sources": {}, "modes": ["research", "as_of"]})
+        if path == "/api/auth/login":
+            data = request.post_data_json
+            assert set(data) == {"token"}
+            if data["token"] != "valid-fixture-token":
+                return route.fulfill(status=401, json={"detail": "Token 不正确或已失效。"})
+            authenticated = True
+            return route.fulfill(json={"authenticated": True})
+        if path == "/api/auth/reset-token":
+            authenticated = False
+            return route.fulfill(json={"token": "rotated-fixture-token"})
+        if path.startswith("/api/") and not authenticated:
+            return route.fulfill(status=401, json={"code": "LOGIN_REQUIRED"})
+        if path == "/api/sys/activities":
+            return route.fulfill(json={"status": "success", "data": {"items": []}})
+        if path == "/api/sys/version":
+            return route.fulfill(json={"status": "success", "data": {"version": "0.0.2-beta.1"}})
+        if path == "/api/sys/config/display":
+            return route.fulfill(json={"status": "success", "data": {
+                "display_timezone": "Asia/Shanghai", "timezone_options": ["Asia/Shanghai", "UTC"],
+            }})
+        return route.continue_()
+
+    page.route("**/*", fixture)
+    page.goto(f"{url}/system")
+    expect(page.get_by_role("alert")).to_have_text("无法连接登录服务。")
+    expect(page.get_by_text("重置登录 Token")).to_have_count(0)
+    page.get_by_role("button", name="重试").click()
+    expect(page).to_have_url(f"{url}/login?next=%2Fsystem")
+    heading = page.get_by_role("heading", name="QuantAgent")
+    expect(heading).to_have_css("font-family", re.compile(r'^"?Switzer'))
+    expect(page.locator("code").get_by_text("token", exact=True)).to_have_css("font-family", re.compile(r'^"?Maple Mono'))
+    loaded_faces = page.evaluate("""async () => {
+        const faces = await Promise.all([
+            ...[400, 500, 600, 700].map(weight => document.fonts.load(`${weight} 16px Switzer`, 'QuantAgent123')),
+            document.fonts.load('16px "Maple Mono"', 'token'),
+            document.fonts.load('italic 600 16px "Maple Mono"', 'token'),
+        ]);
+        return faces.map(group => group.some(face => face.status === 'loaded'));
+    }""")
+    assert all(loaded_faces), loaded_faces
+    page.get_by_role("switch", name="深色模式").press("Space")
+    expect(page.locator("html")).to_have_class("dark")
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    if folder := os.getenv("QA_SCREEN_DIR"):
+        page.screenshot(path=Path(folder) / "quantagent-napcat-login.png", animations="disabled")
+    token = page.get_by_label("登录 Token")
+    token.fill("invalid-token")
+    page.get_by_role("button", name="登录", exact=True).click()
+    expect(page.get_by_role("alert")).to_have_text("Token 不正确或已失效。")
+    token.fill("valid-fixture-token")
+    page.get_by_role("button", name="登录", exact=True).click()
+    expect(page).to_have_url(f"{url}/system")
+    assert session_count == 2  # Initial check and explicit retry, not login redirect.
+    page.get_by_role("button", name="重置登录 Token").click()
+    dialog = page.get_by_role("dialog", name="重置登录 Token")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="确认重置").click()
+    expect(page.get_by_label("新 Token")).to_have_value("rotated-fixture-token")
+    page.get_by_role("button", name="重新登录").click()
+    expect(page.get_by_label("登录 Token")).to_be_visible()
+
+    page.goto(f"{url}/login?next=%2Fsystem")
+    page.get_by_label("登录 Token").fill("valid-fixture-token")
+    page.get_by_role("button", name="登录", exact=True).click()
+    expect(page).to_have_url(f"{url}/system")
+    expect(page.get_by_role("button", name="显示时区", exact=False)).to_be_visible()
+    authenticated = False  # Simulate expiry/revocation while the SPA is still open.
+    page.get_by_role("button", name="展开导航").click()
+    page.get_by_role("link", name="交易小组", exact=True).click()
+    expect(page).to_have_url(f"{url}/login?next=%2Fgroups")
+    expect(page.get_by_label("登录 Token")).to_be_visible()
+    page.close()
+
+
+def main():
+    if not (ROOT / "dist/index.html").exists():
+        raise SystemExit("Run npm run build before the browser smoke test.")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    with subprocess.Popen(
+        ["node", "node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
+        cwd=ROOT, stdout=subprocess.DEVNULL,
+    ) as server:
+        try:
+            for _ in range(50):
+                try:
+                    with urlopen(url, timeout=1):
+                        break
+                except OSError:
+                    if server.poll() is not None:
+                        raise RuntimeError("Vite preview exited early.")
+                    time.sleep(0.1)
+            else:
+                raise RuntimeError("Vite preview did not become ready.")
+            exercise(url)
+        finally:
+            server.terminate()
+    print("Desktop and mobile workspace smoke checks passed (local API fixtures).")
+
+
+if __name__ == "__main__":
+    main()

@@ -5,6 +5,7 @@ class TradeResult(str, Enum):
     WIN = "WIN"
     LOSS = "LOSS"
     PENDING = "PENDING"
+    FLAT = "FLAT"
 
 class TradeLog(models.Model):
     id = fields.UUIDField(pk=True)

@@ -4,7 +4,7 @@ import logging
 import os
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from quantagent.models.bot_instance import BotInstance
@@ -62,7 +62,9 @@ async def agent_tool_rpc(payload: AgentToolRpcPayload, x_agent_tool_token: str =
 
 
 @router.post("/run-code")
-async def run_agent_code(payload: AgentCodeRunPayload, _admin: bool = Depends(require_agent_code_admin)):
+async def run_agent_code(payload: AgentCodeRunPayload, request: Request, x_quantagent_admin_token: str = Header("")):
+    if not getattr(request.state, "operator_authenticated", False):
+        require_agent_code_admin(x_quantagent_admin_token)
     bot = await BotInstance.get_or_none(id=payload.bot_id) if payload.bot_id else None
     result = await run_agent_code_with_audit(
         code=payload.code,

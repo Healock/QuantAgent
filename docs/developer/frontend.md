@@ -1,6 +1,6 @@
 # 前端
 
-前端位于 `frontend/`，不与本文档站共用 Node 项目。
+当前工作台位于 `frontend-next/`，依据 NapCat WebUI 模板实现。旧版控制台位于 `frontend-legacy/`，通过 `/legacy/` 访问。以下为旧版控制台的结构。
 
 ## 栈
 

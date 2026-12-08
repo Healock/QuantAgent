@@ -61,40 +61,27 @@ async def ensure_builtin_data_sources() -> None:
     selected_exchange = str(global_config.get("exchange") or "okx").lower()
     selected_scenario = normalize_mock_scenario(global_config.get("scenario") or DEFAULT_MOCK_SCENARIO)
 
-    mock = await MarketDataSource.get_or_none(provider=MarketDataSourceProvider.MOCK, mock_scenario=selected_scenario)
+    mock = await MarketDataSource.filter(provider=MarketDataSourceProvider.MOCK, mock_scenario=selected_scenario).order_by("-is_default", "created_at").first()
     if not mock:
-        mock = await MarketDataSource.create(
-            id=uuid.uuid4(),
-            name=f"Mock {selected_scenario}",
-            provider=MarketDataSourceProvider.MOCK,
-            exchange=MOCK_PROVIDER,
-            mock_scenario=selected_scenario,
-            seed=normalize_mock_seed(global_config.get("seed")),
-            is_default=selected_provider == MOCK_PROVIDER,
-            enabled=True,
-            config={"symbol": global_config.get("symbol", "ETH_USDT"), "timeframe": global_config.get("timeframe", "1h")},
-        )
-    elif selected_provider == MOCK_PROVIDER and not mock.is_default:
-        await set_default_data_source(mock)
+        mock, _ = await MarketDataSource.get_or_create(name=f"Mock {selected_scenario}", defaults={
+            "id": uuid.uuid4(), "provider": MarketDataSourceProvider.MOCK, "exchange": MOCK_PROVIDER,
+            "mock_scenario": selected_scenario, "seed": normalize_mock_seed(global_config.get("seed")),
+            "config": {"symbol": global_config.get("symbol", "ETH_USDT"), "timeframe": global_config.get("timeframe", "1h")},
+        })
 
     for exchange in DEFAULT_CCXT_EXCHANGES:
-        row = await MarketDataSource.get_or_none(provider=MarketDataSourceProvider.CCXT, exchange=exchange)
-        if not row:
-            row = await MarketDataSource.create(
-                id=uuid.uuid4(),
-                name=f"CCXT {exchange.upper()}",
-                provider=MarketDataSourceProvider.CCXT,
-                exchange=exchange,
-                is_default=selected_provider != MOCK_PROVIDER and exchange == selected_exchange,
-                enabled=True,
-                config={"timeframe": global_config.get("timeframe", "1h")},
-            )
-        elif selected_provider != MOCK_PROVIDER and exchange == selected_exchange and not row.is_default:
-            await set_default_data_source(row)
+        if not await MarketDataSource.filter(provider=MarketDataSourceProvider.CCXT, exchange=exchange).exists():
+            await MarketDataSource.get_or_create(name=f"CCXT {exchange.upper()}", defaults={
+                "id": uuid.uuid4(), "provider": MarketDataSourceProvider.CCXT, "exchange": exchange,
+                "config": {"timeframe": global_config.get("timeframe", "1h")},
+            })
 
     if not await MarketDataSource.filter(is_default=True).exists():
-        fallback = await MarketDataSource.filter(provider=MarketDataSourceProvider.CCXT, exchange=selected_exchange).first()
-        fallback = fallback or await MarketDataSource.filter(enabled=True).first()
+        fallback = mock if selected_provider == MOCK_PROVIDER and mock.enabled and provider_value(mock.provider) == MOCK_PROVIDER else None
+        fallback = fallback or await MarketDataSource.filter(
+            provider=MarketDataSourceProvider.CCXT, exchange=selected_exchange, enabled=True,
+        ).order_by("created_at").first()
+        fallback = fallback or await MarketDataSource.filter(enabled=True).order_by("created_at").first()
         if fallback:
             await set_default_data_source(fallback)
 
@@ -131,12 +118,12 @@ async def resolve_bot_data_source(bot: Any) -> MarketDataSource | None:
         return await default_data_source()
     if config.get("provider") == MOCK_PROVIDER:
         scenario = normalize_mock_scenario(config.get("scenario"))
-        source = await MarketDataSource.get_or_none(provider=MarketDataSourceProvider.MOCK, mock_scenario=scenario, enabled=True)
+        source = await MarketDataSource.filter(provider=MarketDataSourceProvider.MOCK, mock_scenario=scenario, enabled=True).order_by("-is_default", "created_at").first()
         if source:
             return source
         raise DataSourceResolutionError(f"Mock data source for scenario {scenario} was not found or is disabled.")
     exchange = str(config.get("exchange") or "okx").lower()
-    source = await MarketDataSource.get_or_none(provider=MarketDataSourceProvider.CCXT, exchange=exchange, enabled=True)
+    source = await MarketDataSource.filter(provider=MarketDataSourceProvider.CCXT, exchange=exchange, enabled=True).order_by("-is_default", "created_at").first()
     if source:
         return source
     raise DataSourceResolutionError(f"CCXT data source for exchange {exchange} was not found or is disabled.")

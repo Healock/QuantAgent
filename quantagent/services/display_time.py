@@ -4,16 +4,31 @@ import os
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from quantagent.services.config_files import ConfigFileReadError, read_quantagent_config
+
 DEFAULT_DISPLAY_TIMEZONE = "Asia/Shanghai"
 
 
-def get_display_timezone() -> str:
-    value = str(os.environ.get("QUANTAGENT_DISPLAY_TIMEZONE") or DEFAULT_DISPLAY_TIMEZONE).strip()
+def valid_display_timezone(value: object) -> bool:
+    if not isinstance(value, str) or not value or value.startswith(("posix/", "right/")) or value == "localtime":
+        return False
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError:
-        return DEFAULT_DISPLAY_TIMEZONE
-    return value
+    except (ZoneInfoNotFoundError, ValueError):
+        return False
+    return True
+
+
+def get_display_timezone(fallback: str = DEFAULT_DISPLAY_TIMEZONE) -> str:
+    try:
+        display = read_quantagent_config().get("display")
+    except ConfigFileReadError:
+        display = None
+    saved = display.get("display_timezone") if isinstance(display, dict) else None
+    if valid_display_timezone(saved):
+        return saved
+    value = (os.environ.get("QUANTAGENT_DISPLAY_TIMEZONE") or fallback).strip()
+    return value if valid_display_timezone(value) else DEFAULT_DISPLAY_TIMEZONE
 
 
 def format_display_time(value: str | datetime | None, display_timezone: str | None = None) -> str | None:

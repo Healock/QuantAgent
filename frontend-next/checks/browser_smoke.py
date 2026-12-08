@@ -828,7 +828,10 @@ def exercise(url):
         expect(page).to_have_url(f"{url}/groups/group-1?work=direct-1&role=judge")
         judge_tab = left.get_by_role("tab", name="终审员", exact=True)
         judge_status = left.get_by_role("region", name="终审员对话").get_by_role("status")
-        expect(judge_tab.locator('[title="调用工具"] [aria-hidden="true"]')).to_be_visible()
+        role_spinner = judge_tab.locator('[title="调用工具"] [aria-hidden="true"]')
+        expect(role_spinner).to_be_visible()
+        # The desktop context requests reduced motion. The role spinner still indicates live work.
+        expect(role_spinner.locator('[class*="animate-spinner"]').first).not_to_have_css("animation-name", "none")
         expect(judge_status.get_by_text("调用工具", exact=True)).to_be_visible()
         expect(left.get_by_role("tab", name="独立复核员", exact=True).locator('[title="调用工具"]')).to_have_count(0)
         page.goto(f"{url}/groups/group-1?work=meeting-1&role=judge")

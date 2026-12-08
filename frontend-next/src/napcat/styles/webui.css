@@ -19,6 +19,17 @@
   --danger-soft: var(--red-2);
 }
 
+::selection { background-color: var(--plum-6); color: var(--plum-12); }
+@supports selector(::-webkit-scrollbar) {
+  .nw-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+  .nw-scrollbar::-webkit-scrollbar-track { background-color: transparent; border-radius: 3px; }
+  .nw-scrollbar::-webkit-scrollbar-thumb { background-color: var(--plum-8); border-radius: 3px; }
+  .nw-scrollbar::-webkit-scrollbar-thumb:hover { background-color: var(--plum-9); }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .nw-scrollbar { scrollbar-width: thin; scrollbar-color: var(--plum-8) transparent; }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; font-size: 14px; }
 h1, h2, p, ul { margin: 0; }

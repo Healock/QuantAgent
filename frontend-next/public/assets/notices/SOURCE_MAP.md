@@ -41,3 +41,4 @@
 | 小组策略草稿和启用确认 | `components/display_card/container.tsx`、`network_form_modal.jsx` | 复用卡片、HeroUI 按钮和模板弹窗，登记精确版本、打开回测及确认启用。 |
 | 小组对话 · 新消息入场 | `layout.jsx` 的 Framer Motion 淡入 | 沿用模板透明度过渡，实时追加的对话和工具记录依次淡入，尊重减少动态效果偏好。模型请求与关联工具调用、结果复用消息气泡样式合并显示，明细按需展开。实时回复沿用模板消息气泡和 Spinner，思考文本与正文按渲染后的行淡入，时间线缓动跟随。历史思考文本在模型请求明细中展开。调用与结果在卡片内分别入场。 |
 | 小组对话 · Markdown | `components/tailwind_markdown.tsx` | 复用 NapCat 的 React Markdown 和 GFM 渲染方式，按消息气泡密度调整排版。 |
+| 小组对话 · 滚动条和思考预览 | `reference/napcat-webui/src/styles/globals.css`、`onebot/message.jsx` | 复用模板的细圆角滚动条与选区样式，以现有 Plum 主题配色。思考过程默认展示末六个渲染行，长文本沿用现有明细的展开样式。 |

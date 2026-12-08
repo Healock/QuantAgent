@@ -966,6 +966,28 @@ def exercise(url):
         browser.close()
 
 
+def assert_reasoning_view(thought, expanded):
+    geometry = thought.evaluate("""section => {
+        const preview = section.querySelector('button').nextElementSibling;
+        const text = preview.firstElementChild;
+        const bounds = preview.getBoundingClientRect();
+        const node = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+        const center = rect => (rect.top + rect.bottom) / 2 - bounds.top;
+        return {
+            first: center(lines[0]), last: center(lines.at(-1)), height: bounds.height,
+            fullHeight: text.offsetHeight, lineHeight: parseFloat(getComputedStyle(preview).lineHeight),
+        };
+    }""")
+    assert 0 <= geometry["last"] <= geometry["height"], geometry
+    if expanded:
+        assert geometry["first"] >= 0 and abs(geometry["height"] - geometry["fullHeight"]) < 1, geometry
+    else:
+        assert geometry["first"] < 0 and abs(geometry["height"] - geometry["lineHeight"] * 6) < 1, geometry
+
+
 def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows):
     def message(index, role="researcher"):
         return {"id": str(index), "role": role, "at": "2026-12-05T00:00:05Z", "kind": "message",
@@ -1007,6 +1029,19 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
         page.goto(f"{url}/groups/group-1")
         log = page.get_by_label("研究员消息记录")
         expect(log.get_by_text("淡入测试 81", exact=True)).to_be_visible()
+        assert log.evaluate("""log => {
+            const text = log.querySelector('.nw-message-content p');
+            const selection = getComputedStyle(text, '::selection');
+            const probe = document.createElement('span');
+            probe.style.backgroundColor = 'var(--plum-6)';
+            probe.style.color = 'var(--plum-12)';
+            log.append(probe);
+            const expected = getComputedStyle(probe);
+            const matches = selection.backgroundColor === expected.backgroundColor && selection.color === expected.color;
+            probe.remove();
+            return matches && getComputedStyle(log, '::-webkit-scrollbar').width === '6px' &&
+                getComputedStyle(log, '::-webkit-scrollbar-thumb').borderRadius === '3px';
+        }""")
         log.get_by_role("button", name="加载更早消息").click()
         expect(log.get_by_text("淡入测试 1", exact=True)).to_be_attached()
         conversation_rows.append(message(index))
@@ -1057,7 +1092,7 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
                 return lines?.textContent === '先检查波动' && lines.clientHeight === lines.firstElementChild.offsetHeight &&
                     getComputedStyle(lines.firstElementChild).maskImage.includes('gradient');
             }""")
-            draft["reasoning"] += "\n" + "核对成交量与价格走势。" * 120
+            draft["reasoning"] += "\n" + "核对成交量与价格走势。" * 120 + "\n思考末行"
             page.evaluate("""draft => {
                 const log = document.querySelector('[aria-label="研究员消息记录"]');
                 window.replyFrames = [];
@@ -1082,6 +1117,19 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
                     new Set(partial.map(frame => frame.top)).size >= 6;
             }""")
             page.evaluate("window.recordReplyFrames = false")
+            toggle = thought.get_by_role("button", name="思考过程")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            page.wait_for_function("""() => {
+                const lines = document.querySelector('[aria-label="思考过程"] [data-qa-line-reveal]');
+                return lines.clientHeight === lines.firstElementChild.offsetHeight;
+            }""")
+            assert_reasoning_view(thought, expanded=False)
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+            assert_reasoning_view(thought, expanded=True)
+            toggle.click()
+            assert_reasoning_view(thought, expanded=False)
+            log.evaluate("el => { el.scrollTop = el.scrollHeight; }")
             # Scrolling away from the latest line cancels automatic following.
             log.hover()
             page.mouse.wheel(0, -450)
@@ -1121,7 +1169,19 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             expect(log.get_by_role("cell", name="2%")).to_be_visible()
             expect(log.get_by_role("listitem").filter(has_text="检查成交量").last).to_be_visible()
             log.get_by_text("模型请求 #8", exact=False).click()
-            expect(log.get_by_label("思考过程")).to_contain_text(draft["reasoning"])
+            history = log.get_by_label("思考过程")
+            expect(history).to_contain_text(draft["reasoning"])
+            history_toggle = history.get_by_role("button", name="思考过程")
+            expect(history_toggle).to_have_attribute("aria-expanded", "false")
+            assert_reasoning_view(history, expanded=False)
+            history_toggle.press("Enter")
+            assert_reasoning_view(history, expanded=True)
+            history_toggle.press("Space")
+            assert_reasoning_view(history, expanded=False)
+            desktop_viewport = page.viewport_size
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert_reasoning_view(history, expanded=False)
+            page.set_viewport_size(desktop_viewport)
             conversation_rows.append(message(85, "reviewer"))
             page.get_by_role("tab", name="独立复核员", exact=True).click()
             expect(page.get_by_text("淡入测试 85", exact=True)).to_be_visible()
@@ -1136,6 +1196,7 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
                 text: '**直接显示**', thinking: false, reasoning: '思考文本'})""")
             expect(log.get_by_label("实时回复").get_by_text("直接显示", exact=True)).to_be_visible()
             expect(log.get_by_label("实时回复").locator('[data-qa-line-reveal]')).to_have_count(0)
+            expect(log.get_by_label("思考过程").get_by_role("button")).to_have_count(0)
         for label in ("淡入测试 81", "淡入测试 1"):
             assert page.evaluate("label => window.arrivals[label]?.every(value => value === 1)", label)
         page.close()

@@ -1,5 +1,5 @@
 import { useDisplayTime } from '../system/display-time';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import { Spinner } from '@heroui/spinner';
@@ -215,7 +215,7 @@ function ToolStatus({ tool, arrivalDelay }: { tool: ToolExecution; arrivalDelay?
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-1.5 [&::-webkit-details-marker]:hidden">
         {label}<ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
       </summary>
-      <pre className="mt-1 max-h-48 overflow-auto rounded-md bg-[var(--mauve-3)] p-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{result.data.text}</pre>
+      <pre className="nw-scrollbar mt-1 max-h-48 overflow-auto rounded-md bg-[var(--mauve-3)] p-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{result.data.text}</pre>
     </details> : <div className="qa-muted flex flex-wrap items-center gap-x-1.5">{label}</div>}
   </motion.div>;
 }
@@ -246,9 +246,37 @@ function ExecutionRow({ execution, arrival }: { execution: Execution; arrival: A
   </li>;
 }
 
+const REASONING_PREVIEW_LINES = 6;
+
 function ReasoningText({ text, progressive }: { text: string; progressive?: boolean }) {
-  return <section className="qa-muted whitespace-pre-wrap border-s-2 border-[var(--line-soft)] ps-2 text-xs [overflow-wrap:anywhere]" aria-label="思考过程">
-    <div className="mb-1 font-semibold">思考过程</div>{progressive ? <LineReveal liveText={text}>{text}</LineReveal> : text}
+  const id = useId();
+  const content = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+
+  useLayoutEffect(() => {
+    const body = content.current;
+    if (!body) return;
+    const measure = () => {
+      const lineHeight = parseFloat(getComputedStyle(body).lineHeight);
+      setCanExpand(body.offsetHeight > Math.ceil(REASONING_PREVIEW_LINES * lineHeight));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, []);
+
+  return <section className="qa-muted border-s-2 border-[var(--line-soft)] ps-2 text-xs [overflow-wrap:anywhere]" aria-label="思考过程">
+    {canExpand ? <button type="button" data-nw-ui aria-controls={id} aria-expanded={expanded}
+      onClick={() => setExpanded(value => !value)}
+      className="mb-1 flex w-full cursor-pointer items-center gap-1 bg-transparent text-left font-semibold hover:text-[var(--accent)]">
+      <ChevronRightRounded className={`!size-4 ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />思考过程
+    </button> : <div className="mb-1 font-semibold">思考过程</div>}
+    <div id={id} className="flex flex-col justify-end overflow-clip whitespace-pre-wrap"
+      style={expanded ? undefined : { maxHeight: `${REASONING_PREVIEW_LINES}lh` }}>
+      <div ref={content} className="shrink-0">{progressive ? <LineReveal liveText={text}>{text}</LineReveal> : text}</div>
+    </div>
   </section>;
 }
 
@@ -503,7 +531,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
         {working && <RoleActivityIcon />}{status}
       </div>
     </div>
-    <motion.div ref={timeline} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:none] sm:px-4" tabIndex={0}
+    <motion.div ref={timeline} className="nw-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:none] sm:px-4" tabIndex={0}
       initial={false} animate={{ opacity: active || reducedMotion ? 1 : 0.7 }}
       transition={{ duration: active && !reducedMotion ? 0.12 : 0, ease: 'easeOut' }}
       aria-label={`${roleNames[role]}消息记录`}

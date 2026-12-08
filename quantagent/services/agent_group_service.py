@@ -44,7 +44,7 @@ from quantagent.services.agent_group_evidence import (
 from quantagent.models.execution import GroupExecutionConfig, TradingSignal
 from quantagent.services.agent_group_paper import execute_signal, expire_signal, profile, protect
 from quantagent.services.execution_signals import deliver_feedback, register_signal
-from quantagent.services.agent_group_research import work_research
+from quantagent.services.agent_group_research import active_dsh_work, work_research
 from quantagent.services.data_sources import resolve_bot_market_config_async
 from quantagent.services.mock_market import (
     MockCandle,
@@ -596,9 +596,11 @@ async def sweep_market():
 
 async def recover_interrupted_work():
     stale = now() - timedelta(minutes=20)
-    await AgentGroupResearch.filter(status="ANALYZING", updated_at__lt=stale).update(
-        status="FAILED", reason="WORKER_INTERRUPTED"
-    )
+    research = AgentGroupResearch.filter(status="ANALYZING", updated_at__lt=stale)
+    # A configured role stage can run longer than the stale-work threshold.
+    if active_dsh_work:
+        research = research.exclude(id__in=list(active_dsh_work))
+    await research.update(status="FAILED", reason="WORKER_INTERRUPTED")
     from quantagent.services.agent_group_workspace import recover_backtests
 
     await recover_backtests()

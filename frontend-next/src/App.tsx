@@ -27,6 +27,7 @@ import { ActivityProvider } from './system/activities';
 import { SystemVersion, useSystemVersion } from './system/SystemVersion';
 import { DisplayTimeProvider } from './system/display-time';
 import TimezoneSettings from './system/TimezoneSettings';
+import AgentRuntimeSettings from './system/AgentRuntimeSettings';
 
 const AgentArchitectures = lazy(() => import('./agent-architectures/page'));
 const DataSourcesPage = lazy(() => import('./data-sources/page'));
@@ -93,7 +94,7 @@ function Console({ dark, toggleTheme }: { dark: boolean; toggleTheme: () => void
           <Route path="/macro" element={<Suspense fallback={<Spinner label="正在加载宏观日历…" />}><MacroPage /></Suspense>} />
           <Route path="/models" element={<Suspense fallback={<Spinner className="py-8" label="正在加载模型管理…" />}><ModelSettings /></Suspense>} />
           <Route path="/logs" element={<Suspense fallback={<Spinner className="py-8" label="正在加载日志页…" />}><SystemLogs /></Suspense>} />
-          <Route path="/system" element={<div className="space-y-4"><TimezoneSettings /><SystemAccess /><Suspense fallback={<Spinner label="正在加载宏观数据设置…" />}><MacroSources /></Suspense><SystemVersion release={release} /></div>} />
+          <Route path="/system" element={<div className="space-y-4"><TimezoneSettings /><SystemAccess /><AgentRuntimeSettings /><Suspense fallback={<Spinner label="正在加载宏观数据设置…" />}><MacroSources /></Suspense><SystemVersion release={release} /></div>} />
           <Route path="*" element={<div className="qa-empty">找不到该页面。 <Link className="qa-link" to="/">返回工作台</Link></div>} />
         </Routes>
       </Layout>

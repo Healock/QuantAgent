@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -11,6 +12,9 @@ import pytest
 from aiohttp import web
 
 from quantagent.services.deepseek_harness import DeepSeekHarness, HarnessError, Role, project_event, role_session_id
+
+DSH_POLICY = json.dumps({"contextWindow": 65536, "auto": True, "thresholdRatio": 0.8, "retainRatio": 0.16,
+                         "headroomTokens": 8192, "maxTokens": 2048, "maxOverflowRetries": 1, "compactionRetries": 1})
 
 
 def test_only_public_events_for_owned_session():
@@ -194,7 +198,9 @@ async def test_broker_budget_and_safe_stream_metrics(monkeypatch):
             response = await broker.post(target.path, data=payload)
             assert response.status == 200 and await response.read() == stream
     assert reports == [({"index": 1, "requested_max_tokens": 24576, "input_tokens": 32, "request_bytes": len(payload),
-                         "output_tokens": 24576, "reasoning_tokens": 24100, "stop_reason": "max_tokens"}, "forwarded")]
+                         "output_tokens": 24576, "reasoning_tokens": 24100, "stop_reason": "max_tokens",
+                         "request_kind": "regular", "regular_calls": 1, "regular_limit": 60,
+                         "accounted_tokens_before": 0, "token_budget": 6_000_000}, "forwarded")]
     assert saved == reports
 
 
@@ -244,7 +250,9 @@ async def test_model_gateway_bounds_chunked_requests_and_persists_body_rejection
 
     assert forwarded == [body]
     assert diagnostics == [None, "DSH_MODEL_REQUEST_TOO_LARGE"]
-    assert saved[0] == ({"index": 1, "requested_max_tokens": 100, "request_bytes": len(payload)}, "forwarded")
+    assert saved[0] == ({"index": 1, "requested_max_tokens": 100, "request_bytes": len(payload),
+                         "request_kind": "regular", "regular_calls": 1, "regular_limit": 60,
+                         "accounted_tokens_before": 0, "token_budget": 6_000_000}, "forwarded")
     rejected, outcome = saved[1]
     assert outcome == "DSH_MODEL_REQUEST_TOO_LARGE"
     assert rejected.pop("request_bytes_incomplete", None) in (None, True)
@@ -307,7 +315,7 @@ async def test_real_dsh_official_output_budget_and_truncated_tool_followup(tmp_p
             env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"}}
             env.update(DSH_HOME=str(tmp_path / "dsh-home"), QA_MODEL_ID=target.model,
                        QA_DSH_MAX_OUTPUT_TOKENS="24576", DEEPSEEK_BASE_URL=f"http://127.0.0.1:{port}",
-                       DEEPSEEK_API_KEY="fixture")
+                       DEEPSEEK_API_KEY="fixture", QA_DSH_POLICY=DSH_POLICY)
             harness = await DeepSeekHarness.start(("node", bin_path, "--profile", "sdk-minimal", "--patch", str(patch)),
                 uuid4(), cwd=tmp_path, workspace=str(tmp_path), env=env, provider=target.protocol, model=target.model)
             try:
@@ -409,9 +417,11 @@ async def test_real_dsh_sdk_roles_tools_inflight_message_and_resume(tmp_path):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("provider,model", [("google", "gemini-2.5-flash"), ("qa-compatible", "group-probe")])
-async def test_real_dsh_selected_model_tools_via_platform_broker(tmp_path, provider, model):
+@pytest.mark.parametrize("finalizing", [False, True])
+async def test_real_dsh_selected_model_tools_via_platform_broker(tmp_path, provider, model, finalizing):
     import httpx
-    from quantagent.services.dsh_sandbox import Destination, broker_app
+    from quantagent.services.agent_runtime_config import ModelRunBudget, StageBudget
+    from quantagent.services.dsh_sandbox import FINAL_INSTRUCTION, Destination, broker_app
 
     bin_path = os.getenv("QUANTAGENT_TEST_DSH_BIN_JS")
     if not bin_path:
@@ -433,6 +443,12 @@ async def test_real_dsh_selected_model_tools_via_platform_broker(tmp_path, provi
         assert key not in request.content.decode()
         seen = "73291" in request.content.decode()
         read_seen.append(seen)
+        if finalizing and seen:
+            assert FINAL_INSTRUCTION in request.content.decode()
+            assert (body["toolConfig"]["functionCallingConfig"]["mode"] == "NONE" if provider == "google"
+                    else body["tool_choice"] == "none")
+        else:
+            assert FINAL_INSTRUCTION not in request.content.decode()
         args = {"file_path": str(file)}
         if provider == "google":
             assert {row["name"] for tool in body["tools"] for row in tool["functionDeclarations"]} == {"read"}
@@ -454,14 +470,16 @@ async def test_real_dsh_selected_model_tools_via_platform_broker(tmp_path, provi
         return httpx.Response(200, text=wire, headers={"content-type": "text/event-stream"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as transport:
-        runner = web.AppRunner(broker_app(target, key, transport))
+        limits = StageBudget(calls=1 if finalizing else 2, token_budget=1_000_000, seconds=90)
+        runtime = ModelRunBudget(limits, 4096)
+        runner = web.AppRunner(broker_app(target, key, transport, runtime=runtime))
         await runner.setup()
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         port = runner.addresses[0][1]
         env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"}}
         env.update(DSH_HOME=str(home), QA_MODEL_ID=model, DEEPSEEK_BASE_URL=f"http://127.0.0.1:{port}",
-                   DEEPSEEK_API_KEY="local-placeholder")
+                   DEEPSEEK_API_KEY="local-placeholder", QA_DSH_POLICY=DSH_POLICY)
         harness = None
         try:
             harness = await DeepSeekHarness.start(("node", bin_path, "--profile", "sdk-minimal", "--patch", str(patch)),
@@ -472,6 +490,7 @@ async def test_real_dsh_selected_model_tools_via_platform_broker(tmp_path, provi
             while not harness._events.empty():
                 events.append(await harness.next_event())
             assert read_seen == [False, True], [(ev.method, ev.data) for ev in events]
+            assert runtime.final_used is finalizing
             assert any(ev.method == "assistant/message" and ev.data.get("text") == "fixture final" for ev in events)
             call = next(ev for ev in events if ev.method == "tool/call")
             result = next(ev for ev in events if ev.method == "tool/result")
@@ -580,6 +599,7 @@ async def test_real_dsh_workspace_plugin_runs_scoped_tool(tmp_path, tool, args, 
                 "socketPath: '/workspace/model.sock'", f"hostname: '127.0.0.1', port: {port}"), encoding="utf-8")
             env = {key: value for key, value in os.environ.items() if key.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"}}
             patch = tmp_path / "quantagent.patch.yml"
+            shutil.copyfile(project / "model-budget.mjs", tmp_path / "model-budget.mjs")
             mcp_bridge = tmp_path / "mcp-stdio.mjs"
             mcp_bridge.write_text((project / "mcp-stdio.mjs").read_text(encoding="utf-8").replace(
                 "socketPath: '/workspace/model.sock'", f"hostname: '127.0.0.1', port: {port}"), encoding="utf-8")
@@ -587,7 +607,7 @@ async def test_real_dsh_workspace_plugin_runs_scoped_tool(tmp_path, tool, args, 
                 "/opt/dsh/mcp-stdio.mjs", mcp_bridge.as_posix()).replace(
                 "'@deepseek-ai/dsh-mcp-client'", repr((package_root / "@deepseek-ai/dsh-mcp-client/lib/index.js").as_uri())),
                 encoding="utf-8")
-            env.update(DSH_HOME=str(tmp_path / "home"), DEEPSEEK_BASE_URL=url, DEEPSEEK_API_KEY="fixture-key", QA_WORK_TOOLS="1")
+            env.update(DSH_HOME=str(tmp_path / "home"), DEEPSEEK_BASE_URL=url, DEEPSEEK_API_KEY="fixture-key", QA_WORK_TOOLS="1", QA_DSH_POLICY=DSH_POLICY)
             harness = await DeepSeekHarness.start(("node", bin_path, "--profile", "sdk-minimal", "--patch",
                   str(patch)), uuid4(), cwd=tmp_path, workspace=str(tmp_path),
                   env=env, provider="deepseek-official", model="deepseek-v4-pro")
@@ -613,3 +633,68 @@ async def test_real_dsh_workspace_plugin_runs_scoped_tool(tmp_path, tool, args, 
         if broker_runner:
             await broker_runner.cleanup()
         await provider_runner.cleanup()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("protocol", ["deepseek-official", "qa-compatible"])
+async def test_real_dsh_compacts_and_retries_normalized_overflow(tmp_path, protocol):
+    import httpx
+    from quantagent.services.dsh_sandbox import Destination, broker_app
+
+    bin_path = os.getenv("QUANTAGENT_TEST_DSH_BIN_JS")
+    if not bin_path:
+        pytest.skip("Set QUANTAGENT_TEST_DSH_BIN_JS to the pinned npm DSH entrypoint.")
+    patch = Path(__file__).resolve().parents[2] / "sandbox" / "dsh" / "quantagent.patch.yml"
+    model = "deepseek-v4-pro" if protocol == "deepseek-official" else "context-probe"
+    path = "/v1/messages" if protocol == "deepseek-official" else "/chat/completions"
+    target = Destination(protocol, model, "https://fixture.invalid" + path, path)
+    sent_overflow = False
+    metrics, compacted = [], []
+
+    def upstream(request):
+        nonlocal sent_overflow
+        raw = request.content.decode()
+        if "third-turn" in raw and not sent_overflow:
+            sent_overflow = True
+            return httpx.Response(400, json={"error": {"code": "context_length_exceeded", "message": "provider-only-data"}})
+        if "seed facts from first-turn" in raw and "second-turn" in raw and sent_overflow:
+            # A summary request contains the old turn and the upstream summarization instruction.
+            compacted.append(raw)
+        if protocol == "deepseek-official":
+            wire = messages_response({"type": "text", "text": "fixture response"}, "end_turn").body
+        else:
+            event = {"id": "fixture", "object": "chat.completion.chunk", "model": model, "choices": [{"index": 0,
+                      "delta": {"role": "assistant", "content": "fixture response"}, "finish_reason": "stop"}]}
+            wire = f"data: {json.dumps(event)}\n\ndata: [DONE]\n\n"
+        return httpx.Response(200, content=wire, headers={"content-type": "text/event-stream"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+        app = broker_app(target, "fixture-key", client, on_finished=lambda report, _, outcome:
+                         metrics.append((report.request_kind, report.requested_max_tokens, outcome)))
+        runner = web.AppRunner(app)
+        await runner.setup()
+        harness = None
+        try:
+            await web.TCPSite(runner, "127.0.0.1", 0).start()
+            port = runner.addresses[0][1]
+            env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"}}
+            env.update(DSH_HOME=str(tmp_path / "home"), QA_MODEL_ID=model, QA_DSH_POLICY=DSH_POLICY,
+                       DEEPSEEK_BASE_URL=f"http://127.0.0.1:{port}", DEEPSEEK_API_KEY="fixture")
+            harness = await DeepSeekHarness.start(("node", bin_path, "--profile", "sdk-minimal", "--patch", str(patch)),
+                uuid4(), cwd=tmp_path, workspace=str(tmp_path), env=env, provider=protocol, model=model)
+            turns = []
+            for prompt in ("seed facts from first-turn", "second-turn", "third-turn"):
+                await harness.prompt(Role.RESEARCHER, prompt)
+                await harness.wait_idle(Role.RESEARCHER, timeout=20)
+                while not harness._events.empty():
+                    event = await harness.next_event()
+                    if event.method == "turn/end":
+                        turns.append(event.data["reason"])
+            assert turns == ["completed"] * 3, (turns, metrics)
+            assert sent_overflow and compacted
+            assert ("compaction", 2048, "forwarded") in metrics
+            assert metrics[-1] == ("regular", 32768 if protocol == "deepseek-official" else 4096, "forwarded")
+        finally:
+            if harness:
+                await harness.close()
+            await runner.cleanup()

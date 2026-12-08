@@ -58,6 +58,9 @@ const reasons: Record<string, string> = {
   DSH_MODEL_REQUEST_TOO_LARGE: '模型请求体超过 QA 网关上限（HTTP 413）。',
   DSH_OUTPUT_BUDGET_INVALID: 'DSH 输出预算配置无效，请检查服务端配置。',
   DSH_MODEL_REQUEST_LIMIT: '角色已达到 QA 网关的模型请求次数上限。',
+  DSH_MODEL_CONTEXT_OVERFLOW: '模型上下文超限，未能恢复。',
+  DSH_MODEL_FINAL_EXHAUSTED: '收尾额度已用完，未继续发起请求。',
+  DSH_MODEL_FINAL_FAILED: '收尾请求未能交付有效结论，已有记录仍可查看。',
   PROPOSAL_NOT_CLEARED: '没有获得复核支持的提案。',
   PROPOSAL_EXPIRED: '提案在会议结束前已过期。',
 };
@@ -160,6 +163,9 @@ function Event({ event, arrivalDelay, revealedHeight }: {
   if (event.kind === 'status' && event.data.status === 'failed' && event.data.reason) return <motion.li {...entrance}>
     <FailureNotice failures={[roleFailure(event.role, event.data.reason, event.data.initial_complete, event.data.diagnostic)]} />
   </motion.li>;
+  if (event.kind === 'status' && event.data.status === 'finalizing') return <motion.li {...entrance}><div className={toolStyle}>
+    {time}<span>已达{({calls: '调用', time: '运行时间', tokens: 'token'})[event.data.budget_reason]}预算，正在基于现有证据总结</span>
+  </div></motion.li>;
   if (event.kind === 'status' && event.data.status === 'retrying') return <motion.li {...entrance}><div className={toolStyle}>
     <span>第 {event.data.attempt}/{event.data.max_attempts} 次尝试 · {Object.hasOwn(reasons, event.data.reason)
       ? reasons[event.data.reason] : '上一次未完成，正在重试。'}</span>{time}
@@ -184,6 +190,11 @@ function ModelDetails({ event, arrivalDelay }: { event: NonNullable<Execution['m
       <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
     </motion.summary>
     <div className="qa-muted grid gap-1 border-t border-[var(--line-soft)] px-3 py-2 text-xs [overflow-wrap:anywhere]">
+      {event.data.regular_limit !== undefined && <div>常规调用 {event.data.regular_calls}/{event.data.regular_limit}
+        {event.data.request_kind === 'final' ? ' · 收尾调用' : event.data.request_kind === 'compaction' ? ' · 上下文压缩' : ''}
+        {event.data.compaction_calls ? ` · 压缩请求 ${event.data.compaction_calls} 次` : ''}</div>}
+      {event.data.accounted_tokens !== undefined && event.data.token_budget !== undefined &&
+        <div>累计用量（含估算）：{tokenCount(event.data.accounted_tokens)} / {tokenCount(event.data.token_budget)}</div>}
       {request_bytes !== undefined && <div>请求体：{request_bytes_incomplete ? '至少 ' : ''}{request_bytes.toLocaleString()} 字节
         {request_limit_bytes !== undefined && ` · 上限 ${request_limit_bytes.toLocaleString()} 字节`}</div>}
       {requested_max_tokens !== undefined && <>
@@ -417,7 +428,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const previousTail = previous.snapshot?.events.at(-1)?.id;
   const arrivals = new Map<string, number>();
   if (animateArrivals) for (const event of newest?.events ?? []) {
-    if (event.kind === 'status' && event.data.status !== 'retrying' && !(event.data.status === 'failed' && event.data.reason)) continue;
+    if (event.kind === 'status' && event.data.status !== 'retrying' && event.data.status !== 'finalizing' && !(event.data.status === 'failed' && event.data.reason)) continue;
     if (!previousTail || compareEventIds(event.id, previousTail) > 0) arrivals.set(event.id, Math.min(arrivals.size * 0.12, 0.72));
   }
   const arrival: Arrival = id => arrivals.get(id);

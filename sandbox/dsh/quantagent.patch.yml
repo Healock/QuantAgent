@@ -29,6 +29,8 @@
         startupTimeoutMs: 10000
         toolCallTimeoutMs: 40000
         failOnStartupError: true
+    - id: qa-model-budget
+      name: ./model-budget.mjs
     - id: qa-model-route
       name: '@deepseek-ai/dsh-llm-pi-ai'
       disabled: !!js "!process.env.QA_MODEL_ID"
@@ -39,6 +41,7 @@
             apiKeyEnv: DEEPSEEK_API_KEY
             models:
               - id: !!js process.env.QA_MODEL_ID
+                contextWindow: !!js JSON.parse(process.env.QA_DSH_POLICY).contextWindow
                 maxTokens: !!js Number(process.env.QA_DSH_MAX_OUTPUT_TOKENS ?? 4096)
           qa-compatible:
             api: openai-completions
@@ -46,7 +49,19 @@
             apiKeyEnv: DEEPSEEK_API_KEY
             models:
               - id: !!js process.env.QA_MODEL_ID
+                contextWindow: !!js JSON.parse(process.env.QA_DSH_POLICY).contextWindow
                 maxTokens: !!js Number(process.env.QA_DSH_MAX_OUTPUT_TOKENS ?? 4096)
 - id: llm-deepseek
   config:
     maxTokens: !!js Number(process.env.QA_DSH_MAX_OUTPUT_TOKENS ?? 32768)
+    defaultContextWindow: !!js JSON.parse(process.env.QA_DSH_POLICY).contextWindow
+    models: !!js 'process.env.QA_MODEL_ID ? [{ id: process.env.QA_MODEL_ID, contextWindow: JSON.parse(process.env.QA_DSH_POLICY).contextWindow, ...(process.env.QA_MODEL_ID === "deepseek-flash" ? { inputModalities: ["text", "image"], systemPromptUpdate: "in-history", toolUpdate: "addition-only" } : {}) }] : []'
+- id: compaction-basic
+  config:
+    auto: !!js JSON.parse(process.env.QA_DSH_POLICY).auto
+    thresholdRatio: !!js JSON.parse(process.env.QA_DSH_POLICY).thresholdRatio
+    retainRatio: !!js JSON.parse(process.env.QA_DSH_POLICY).retainRatio
+    headroomTokens: !!js JSON.parse(process.env.QA_DSH_POLICY).headroomTokens
+    maxTokens: !!js JSON.parse(process.env.QA_DSH_POLICY).maxTokens
+    maxOverflowRetries: !!js JSON.parse(process.env.QA_DSH_POLICY).maxOverflowRetries
+    compactionRetries: !!js JSON.parse(process.env.QA_DSH_POLICY).compactionRetries

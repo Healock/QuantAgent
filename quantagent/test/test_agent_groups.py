@@ -104,6 +104,27 @@ async def world(db):
     )
 
 
+async def test_stale_recovery_spares_in_process_dsh_work(world, monkeypatch):
+    from quantagent.services import agent_group_dsh, agent_group_research
+
+    active = await AgentGroupResearch.create(group=world.group, runtime="dsh", status="QUEUED", as_of=BAR)
+    orphan = await AgentGroupResearch.create(group=world.group, runtime="dsh", status="ANALYZING", as_of=BAR + HOUR)
+    stale = service.now() - timedelta(minutes=21)
+    await AgentGroupResearch.filter(id=orphan.id).update(updated_at=stale)
+
+    async def work_meeting(row):
+        await AgentGroupResearch.filter(id=row.id).update(updated_at=stale)
+        await service.recover_interrupted_work()
+        await row.refresh_from_db()
+        assert row.status == "ANALYZING"
+
+    monkeypatch.setattr(agent_group_dsh, "work_meeting", work_meeting)
+    await agent_group_research.work_research(active.id)
+    await orphan.refresh_from_db()
+    assert (orphan.status, orphan.reason) == ("FAILED", "WORKER_INTERRUPTED")
+    assert active.id not in agent_group_research.active_dsh_work
+
+
 async def group_run(world, monkeypatch, behavior="PASS", provider="mock", *, enable_paper=False):
     source = {**world.source, "provider": provider}
     if provider == "ccxt":

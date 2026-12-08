@@ -19,6 +19,7 @@ from aiohttp import web
 
 from quantagent.models import AgentGroupConversationEvent, ModelProvider
 from quantagent.services.agent_group_contract import GroupError, digest
+from quantagent.services.agent_runtime_config import ModelRunBudget, load_runtime_config
 from quantagent.services.agent_group_tool_errors import ToolRejection, invalid_arguments
 from quantagent.services.agent_tool_mcp import DSH_MCP_TOOLS, mount_mcp
 from quantagent.services.deepseek_harness import DeepSeekHarness, Role
@@ -28,7 +29,7 @@ from quantagent.services.secret_box import decrypt_secret
 
 log = logging.getLogger(__name__)
 
-IMAGE = "quantagent-dsh:0.2.2-rc.5-qa-0.0.2-beta.1"
+IMAGE = "quantagent-dsh:0.2.2-rc.5-qa-runtime-config"
 WORK_TOOLS = frozenset({"qa_workspace", "qa_watch", "qa_strategy", "qa_backtest"})
 EVIDENCE = "/workspace/evidence.json"
 REVIEW_HANDOFF = "/workspace/review.json"
@@ -128,15 +129,70 @@ def _model_request(body: dict, target: Destination, budget: int, tool_names=froz
     return count
 
 
+FINAL_INSTRUCTION = (
+    "[QuantAgent runtime: final response only] The exploration budget is exhausted. Do not call tools. "
+    "Use evidence already present in this session to deliver the original requested output and format now. "
+    "Cite only verified evidence. State unresolved gaps. If evidence is insufficient, give a provisional "
+    "assessment and do not propose or approve a trade. Do not change locked judgments."
+)
+CONTEXT_ERROR = "Context window exceeded: the input is too long for this model's context window."
+
+
+def configure_final_request(body, protocol):
+    # Keep declared tools for validating historical tool calls/results; disable their use for this request.
+    if protocol == "google":
+        if body.get("tools"):
+            body["toolConfig"] = {**body.get("toolConfig", {}), "functionCallingConfig": {"mode": "NONE"}}
+        _append_user(body.setdefault("contents", []), "parts", {"text": FINAL_INSTRUCTION})
+    elif protocol == "deepseek-official":
+        if body.get("tools"):
+            body["tool_choice"] = {"type": "none"}
+        _append_user(body.setdefault("messages", []), "content", {"type": "text", "text": FINAL_INSTRUCTION})
+    else:
+        if body.get("tools"):
+            body["tool_choice"] = "none"
+        body.setdefault("messages", []).append({"role": "user", "content": FINAL_INSTRUCTION})
+
+
+def _append_user(messages, field, block):
+    last = messages[-1] if messages else None
+    if isinstance(last, dict) and last.get("role") == "user" and isinstance(last.get(field), list):
+        last[field].append(block)
+    else:
+        messages.append({"role": "user", field: [block]})
+
+
+async def context_overflow(response):
+    if response.status_code not in {400, 413, 422}:
+        return False
+    buf = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(buf) + len(chunk) > 8192:
+            return False
+        buf.extend(chunk)
+    try:
+        error = json.loads(buf).get("error", {})
+        if not isinstance(error, dict):
+            return False
+        code = str(error.get("code", "")).lower()
+        message = str(error.get("message", "")).lower()
+        return code in {"context_length_exceeded", "context_window_exceeded", "prompt_too_long"} or bool(re.search(
+            r"(?:maximum|max(?:imum)? allowed) context length|context (?:length|window).{0,40}exceed|"
+            r"exceed.{0,45}context (?:length|window)|prompt is too long|input token count.{0,45}exceed", message))
+    except (ValueError, AttributeError, RecursionError):
+        return False
+
+
 def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                on_diagnostic: Callable[[str | None], None] = lambda _code: None, *, tools=None, budget=None,
                on_request=lambda _metrics: None, on_stream=lambda: None,
                on_finished=lambda _metrics, _elapsed, _outcome: None, persist_metrics=None,
-               reply_scope=lambda: None):
+               reply_scope=lambda: None, runtime=None, on_final=None):
     budget = output_budget(target.protocol) if budget is None else budget
     app = web.Application(client_max_size=256 * 1024)  # Workspace and MCP tools keep their existing limit.
     lock = asyncio.Lock()
-    remaining = 10
+    runtime = runtime or ModelRunBudget(load_runtime_config().research, budget)
+    index = 0
 
     async def record_request(metrics, started, outcome, reasoning=""):
         elapsed = round((monotonic() - started) * 1000)
@@ -147,23 +203,27 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
     async def forward(request):
         if request.query_string != target.query or request.path != target.path:
             raise web.HTTPNotFound()
-        if lock.locked() or remaining <= 0:
-            on_diagnostic("DSH_MODEL_REQUEST_LIMIT")
-            raise web.HTTPTooManyRequests()
+        if lock.locked():
+            # Do not clobber the outcome of the in-flight model request.
+            return web.json_response({"error": {"message": "Another model request is in progress"}}, status=409)
+        if runtime.final_used or runtime.time_left() <= 0:
+            code = "DSH_MODEL_FINAL_EXHAUSTED" if runtime.final_used else "DSH_ROLE_TIMEOUT"
+            on_diagnostic(code)
+            return web.json_response({"error": {"message": "The QA role budget has ended"}}, status=400)
         async with lock:
             return await forward_model(request)
 
     async def forward_model(request):
-        nonlocal remaining
+        nonlocal index
         started = monotonic()
         raw = bytearray()
         async for chunk in request.content.iter_chunked(64 * 1024):
             size = len(raw) + len(chunk)
             if size > MODEL_REQUEST_MAX_BYTES:
-                remaining -= 1
+                index += 1
                 outcome = "DSH_MODEL_REQUEST_TOO_LARGE"
                 on_diagnostic(outcome)
-                metrics = ModelRequestMetrics(10 - remaining, None, request_bytes=size,
+                metrics = ModelRequestMetrics(index, None, request_bytes=size,
                                               request_limit_bytes=MODEL_REQUEST_MAX_BYTES,
                                               request_bytes_incomplete=True if not request.content.at_eof() else None)
                 await record_request(metrics, started, outcome)
@@ -175,11 +235,31 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
         try:
             body = json.loads(raw)
             requested = _model_request(body, target, budget, {"read"} | DSH_MCP_TOOLS | WORK_TOOLS if tools else {"read"})
+            messages = body.get("contents" if target.protocol == "google" else "messages", [])
+            if not isinstance(messages, list) or (target.protocol == "google" and
+                    "toolConfig" in body and not isinstance(body["toolConfig"], dict)):
+                raise ValueError
         except (ValueError, AttributeError, TypeError, RecursionError):
             on_diagnostic("DSH_MODEL_REQUEST_INVALID")
             raise web.HTTPBadRequest(text="Invalid sandbox model request") from None
-        remaining -= 1
-        metrics = ModelRequestMetrics(10 - remaining, requested, request_bytes=len(raw))
+        compaction = (request.headers.get("x-qa-model-purpose") == "compaction"
+                      or request.headers.get("x-deepseek-harness-compact") == "1")
+        reserve_reason = runtime.reserve_reason(len(raw) // 3)
+        if reserve_reason and compaction:
+            # DSH continues its normal step if proactive compaction is refused. Never spend the final slot on it.
+            return web.json_response({"error": {"message": "Only the final QA answer is allowed now"}}, status=400)
+        if reserve_reason:
+            configure_final_request(body, target.protocol)
+            runtime.final_used = True
+            if on_final:
+                await on_final(reserve_reason)
+        else:
+            runtime.regular_calls += 1
+            runtime.compaction_calls += compaction
+        index += 1
+        metrics = ModelRequestMetrics(index, requested, request_bytes=len(raw), regular_calls=runtime.regular_calls,
+            regular_limit=runtime.limits.calls, request_kind="final" if reserve_reason else "compaction" if compaction else "regular",
+            accounted_tokens_before=runtime.accounted_tokens, token_budget=runtime.limits.token_budget)
         del raw
         scope = reply_scope()
         preview = None
@@ -208,6 +288,11 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                         }.get(res.status_code)
                         outcome = code or ("DSH_MODEL_STREAM_INVALID" if res.is_success else
                                            "DSH_MODEL_HTTP_ERROR" if res.status_code >= 500 else "DSH_MODEL_REQUEST_REJECTED")
+                        if await context_overflow(res):
+                            outcome = "DSH_MODEL_CONTEXT_OVERFLOW"
+                            on_diagnostic(outcome)
+                            return web.json_response({"type": "error", "error": {"type": "invalid_request_error",
+                                "code": "context_length_exceeded", "message": CONTEXT_ERROR}}, status=400)
                         on_diagnostic(outcome)
                         # Never relay upstream error bodies, request headers, or redirects.
                         return web.json_response({"error": {"message": "Model request failed"}},
@@ -245,6 +330,7 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                     return output
                 return web.json_response({"error": {"message": "Model endpoint unavailable"}}, status=502)
         finally:
+            runtime.account(metrics)
             reasoning = preview.visible_reasoning(key) if preview else ""
             try:
                 await record_request(metrics, started, outcome, reasoning)
@@ -262,6 +348,8 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                 if not isinstance(tool, str) or tool not in WORK_TOOLS or not isinstance(args, dict):
                     raise ValueError
                 async with tools.lock:
+                    if runtime.final_used:
+                        raise ToolRejection("DSH_FINAL_TOOLS_DISABLED", "Use the evidence already retrieved to finish.")
                     result = await tools.call(tool, args)
                 return web.json_response({"data": result})
             except ToolRejection as exc:
@@ -273,7 +361,7 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                                           "If needed, check for an existing result before retrying."}, status=500)
 
         app.router.add_post("/qa/workspace", workspace)
-        mount_mcp(app, tools)
+        mount_mcp(app, tools, blocked=lambda: runtime.final_used)
     app.router.add_post(target.path, forward)
     return app
 
@@ -293,7 +381,17 @@ def readable_review_handoff(value):
 async def role_sandbox(group_id: UUID, role: Role, route: dict, system: str, evidence: dict, *, tools=None, activity=None,
                        review_handoff=None):
     target, key = await load_destination(route)
-    budget = output_budget(target.protocol)
+    config = getattr(tools, "runtime_config", None) or load_runtime_config()
+    policy = config.for_model(route["provider_id"], target.model, target.protocol, output_budget(target.protocol))
+    mode = "chat" if tools and tools.row.context.get("kind") == "chat" else "research"
+    budget = policy.output_tokens
+    runtime = ModelRunBudget(getattr(config, mode), budget)
+    runtime_env = {
+        "QA_DSH_POLICY": json.dumps({"contextWindow": policy.context_window, "auto": policy.auto_compact,
+            "thresholdRatio": policy.compact_at_percent / 100, "retainRatio": policy.retain_percent / 100,
+            "headroomTokens": policy.headroom_tokens, "maxTokens": policy.summary_tokens,
+            "maxOverflowRetries": policy.overflow_retries, "compactionRetries": policy.compaction_retries}),
+    }
     cli = shutil.which("docker")
     if not cli or os.name != "posix":
         raise GroupError("DSH_DOCKER_UNAVAILABLE")
@@ -323,16 +421,26 @@ async def role_sandbox(group_id: UUID, role: Role, route: dict, system: str, evi
                 if harness:
                     harness.model_failure = code
 
+            async def finalize(reason):
+                if activity:
+                    activity.update("finalizing")
+                if harness and harness.model_work_id:
+                    try:
+                        await AgentGroupConversationEvent.create(group_id=group_id, meeting_id=harness.model_work_id,
+                            role=role.value, kind="status", data={"status": "finalizing", "budget_reason": reason})
+                    except Exception:
+                        log.warning("Could not save finalization event for group=%s role=%s", group_id, role.value)
+
             def requested(metrics):
                 if harness:
                     harness.last_model_request = metrics
-                if activity:
+                if activity and not runtime.final_used:
                     retried = harness and harness.model_failure in {"DSH_MODEL_RATE_LIMITED", "DSH_MODEL_TIMEOUT",
                         "DSH_MODEL_CONNECTION_FAILED", "DSH_MODEL_HTTP_ERROR", "DSH_MODEL_STREAM_INVALID"}
                     activity.update("retrying" if retried else "generating")
 
             def streaming():
-                if activity and activity.item.get("phase") != "generating":
+                if activity and not runtime.final_used and activity.item.get("phase") != "generating":
                     activity.update("generating")
 
             def finished(metrics, elapsed, outcome):
@@ -344,7 +452,10 @@ async def role_sandbox(group_id: UUID, role: Role, route: dict, system: str, evi
                 work_id = harness.model_work_id if harness else None
                 if work_id is None:
                     return
-                data = {**metrics.fields(), "elapsed_ms": elapsed, "outcome": outcome}
+                data = {**metrics.fields(), "elapsed_ms": elapsed, "outcome": outcome,
+                        "accounted_tokens": runtime.accounted_tokens,
+                        "compaction_calls": runtime.compaction_calls,
+                        "runtime_config": {"mode": mode, "budget": runtime.limits.model_dump(), "context": policy.model_dump()}}
                 if reasoning:
                     data["reasoning"] = reasoning
                 try:
@@ -355,7 +466,8 @@ async def role_sandbox(group_id: UUID, role: Role, route: dict, system: str, evi
 
             runner = web.AppRunner(broker_app(target, key, client, capture_diagnostic, tools=tools, budget=budget,
                 on_request=requested, on_stream=streaming, on_finished=finished, persist_metrics=persist,
-                reply_scope=lambda: (group_id, harness.model_work_id, role) if harness and harness.model_work_id else None),
+                reply_scope=lambda: (group_id, harness.model_work_id, role) if harness and harness.model_work_id else None,
+                runtime=runtime, on_final=finalize),
                 access_log=None,
                                    handler_cancellation=True, shutdown_timeout=3)
             await runner.setup()
@@ -369,13 +481,14 @@ async def role_sandbox(group_id: UUID, role: Role, route: dict, system: str, evi
                         "--tmpfs=/state:rw,nosuid,nodev,noexec,uid=1000,gid=1000,mode=0700,size=32m",
                         "--mount", f"type=bind,source={host_input},target=/workspace,readonly",
                         "-e", "QA_MODEL_ID", "-e", "DSH_SYSTEM_PROMPT", "-e", "QA_WORK_TOOLS",
-                        "-e", "QA_DSH_MAX_OUTPUT_TOKENS", IMAGE)
+                        "-e", "QA_DSH_MAX_OUTPUT_TOKENS", "-e", "QA_DSH_POLICY", IMAGE)
                 # The actual key lives only in the platform bridge, never in Docker env or the prompt.
                 harness = await DeepSeekHarness.start(args, group_id, cwd=Path("/app"), workspace="/workspace",
-                    env={**env, "QA_MODEL_ID": target.model, "DSH_SYSTEM_PROMPT": system,
+                    env={**env, **runtime_env, "QA_MODEL_ID": target.model, "DSH_SYSTEM_PROMPT": system,
                          "QA_WORK_TOOLS": "1" if tools else "", "QA_DSH_MAX_OUTPUT_TOKENS": str(budget)},
                     provider=target.protocol,
                     model=target.model, excluded_values=(key,))
+                harness.runtime_budget = runtime
                 yield harness
             finally:
                 try:

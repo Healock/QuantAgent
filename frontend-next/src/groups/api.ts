@@ -32,11 +32,13 @@ export type ConversationEvent = { id: string; role: Role; at: string } & (
   | { kind: 'tool_result'; data: { text: string; failed: boolean; call_id?: string } }
   | { kind: 'model_request'; data: ModelRequest }
   | { kind: 'status'; data: { status: 'running' | 'idle' | 'failed'; reason?: string; diagnostic?: TurnDiagnostic; initial_complete?: boolean } }
+  | { kind: 'status'; data: { status: 'finalizing'; budget_reason: 'calls' | 'time' | 'tokens' } }
   | { kind: 'status'; data: { status: 'retrying'; reason: string; attempt: number; max_attempts: number } }
 );
 export type ModelRequest = { index: number; requested_max_tokens?: number; input_tokens?: number; output_tokens?: number;
   reasoning_tokens?: number; stop_reason?: string; outcome: string; elapsed_ms: number; request_bytes?: number;
-  request_limit_bytes?: number; request_bytes_incomplete?: boolean; reasoning?: string };
+  request_limit_bytes?: number; request_bytes_incomplete?: boolean; reasoning?: string; request_kind?: 'regular' | 'compaction' | 'final';
+  regular_calls?: number; regular_limit?: number; accounted_tokens?: number; token_budget?: number; compaction_calls?: number };
 export type TimelineEvent = ConversationEvent & { work_id: string };
 export type LiveReply = { id: string; work_id: string; at: string; text: string; thinking: boolean; reasoning?: string };
 export type RoleTimeline = { events: TimelineEvent[]; older_before: string | null; preview?: LiveReply;

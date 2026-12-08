@@ -72,6 +72,28 @@ async def test_dsh_corrects_format_and_reuses_successful_read(session):
     history.assert_awaited_once_with(row, role, "retrying", reason="DSH_INVALID_REPLY", attempt=2, max_attempts=3)
 
 
+@pytest.mark.parametrize("valid", [True, False])
+async def test_budget_final_answer_keeps_validation_and_is_never_retried(session, valid):
+    row, role, sid, history = session
+    harness = make_harness(sid, (None, evidence("read") + answer(JSON if valid else "{}")))
+    harness.runtime_budget = SimpleNamespace(final_used=False, time_left=lambda: 60)
+
+    async def send_final(role, text):
+        harness.runtime_budget.final_used = True
+        await send_events(role, text)
+
+    send_events = harness.prompt.side_effect
+    harness.prompt.side_effect = send_final
+    if valid:
+        assert await dsh.complete_turn(harness, row, role, "official task", schema=dsh.InitialReview, refs={"market"}) == OUTPUT
+    else:
+        with pytest.raises(dsh.TurnFailure, match="DSH_MODEL_FINAL_FAILED") as failure:
+            await dsh.complete_turn(harness, row, role, "official task", schema=dsh.InitialReview, refs={"market"})
+        assert failure.value.diagnostic["final_cause"] == "DSH_INVALID_REPLY"
+    harness.prompt.assert_awaited_once()
+    history.assert_not_awaited()
+
+
 async def test_dsh_requires_handoff_in_addition_to_evidence(session):
     row, role, sid, history = session
     harness = make_harness(sid, (None, evidence("base") + answer()),

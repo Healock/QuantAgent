@@ -214,6 +214,10 @@ def exercise(url):
                 return route.fulfill(json={"status": "success", "data": {"items": active_items}})
             if path == "/api/sys/version":
                 return route.fulfill(json={"status": "success", "data": {"version": "0.0.2-beta.1"}})
+            if path == "/api/models/providers":
+                return route.fulfill(json={"status": "success", "data": []})
+            if path == "/api/sys/config/agent-runtime":
+                return route.fulfill(json={"status": "success", "data": agent_runtime_fixture()})
             if path == "/api/sys/config/display":
                 if request.method == "PUT":
                     display_zone = request.post_data_json["display_timezone"]
@@ -1441,10 +1445,23 @@ def exercise_system_logs(browser, url, fixture, errors):
     mobile.close()
 
 
+def agent_runtime_fixture():
+    return {
+        "chat": {"calls": 20, "token_budget": 1_000_000, "seconds": 240, "final_seconds": 30},
+        "research": {"calls": 60, "token_budget": 6_000_000, "seconds": 900, "final_seconds": 60},
+        "fallback": {"model_window": None, "context_window": 65536, "output_tokens": 4096, "auto_compact": True,
+                     "compact_at_percent": 80, "retain_percent": 16, "headroom_tokens": 8192, "summary_tokens": 2048,
+                     "overflow_retries": 1, "compaction_retries": 1},
+        "memory": {"recent_messages": 12, "prior_research": 3, "estimated_tokens": 3000}, "models": [],
+    }
+
+
 def exercise_login(browser, url, errors):
     authenticated = False
     fail_session = True
     session_count = 0
+    runtime_config = agent_runtime_fixture()
+    saved_runtime = []
     page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, reduced_motion="reduce")
     page.on("pageerror", lambda error: errors.append(str(error)))
 
@@ -1476,6 +1493,14 @@ def exercise_login(browser, url, errors):
             return route.fulfill(json={"status": "success", "data": {"items": []}})
         if path == "/api/sys/version":
             return route.fulfill(json={"status": "success", "data": {"version": "0.0.2-beta.1"}})
+        if path == "/api/models/providers":
+            return route.fulfill(json={"status": "success", "data": [{"id": "model-provider", "name": "Fixture Provider",
+                                                                      "last_models": ["fixture/model"]}]})
+        if path == "/api/sys/config/agent-runtime":
+            if request.method == "PUT":
+                saved_runtime.append(request.post_data_json)
+                runtime_config.update(request.post_data_json)
+            return route.fulfill(json={"status": "success", "data": runtime_config})
         if path == "/api/sys/config/display":
             return route.fulfill(json={"status": "success", "data": {
                 "display_timezone": "Asia/Shanghai", "timezone_options": ["Asia/Shanghai", "UTC"],
@@ -1526,6 +1551,27 @@ def exercise_login(browser, url, errors):
     page.get_by_role("button", name="登录", exact=True).click()
     expect(page).to_have_url(f"{url}/system")
     expect(page.get_by_role("button", name="显示时区", exact=False)).to_be_visible()
+    form = page.locator("form").filter(has=page.get_by_role("button", name="保存运行配置"))
+    calls = form.get_by_role("group", name="研究与评审").get_by_label("常规调用次数")
+    expect(calls).to_have_value("60")
+    calls.fill("80")
+    form.get_by_text("高级设置 · 模型窗口、压缩与记忆", exact=True).click()
+    form.get_by_role("button", name="添加模型配置").click()
+    model = form.get_by_role("group", name="模型配置 1")
+    model.get_by_role("button", name="模型供应商", exact=False).click()
+    page.get_by_role("option", name="Fixture Provider").click()
+    model.get_by_role("button", name="从已拉取的模型选择", exact=False).click()
+    page.get_by_role("option", name="fixture/model").click()
+    model.get_by_label("模型实际窗口（token）").fill("128000")
+    model.get_by_label("平台使用窗口（token）").fill("96000")
+    model.get_by_text("自动压缩与溢出恢复", exact=True).click()
+    form.get_by_role("button", name="保存运行配置").click()
+    expect(form.get_by_role("status")).to_contain_text("仅对新运行生效")
+    assert saved_runtime[-1]["research"]["calls"] == 80
+    assert saved_runtime[-1]["fallback"]["auto_compact"] is True
+    assert saved_runtime[-1]["models"] == [{**runtime_config["fallback"], "provider_id": "model-provider",
+        "model": "fixture/model", "model_window": 128000, "context_window": 96000, "auto_compact": False}]
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
     authenticated = False  # Simulate expiry/revocation while the SPA is still open.
     page.get_by_role("button", name="展开导航").click()
     page.get_by_role("link", name="交易小组", exact=True).click()

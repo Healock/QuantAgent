@@ -203,8 +203,7 @@ function mergeEvents(...pages: TimelineEvent[][]) {
 }
 
 function RoleActivityIcon() {
-  return <Spinner size="sm" aria-hidden="true" className="shrink-0" classNames={{ wrapper: '!size-3',
-    circle1: 'motion-reduce:!animate-none', circle2: 'motion-reduce:!animate-none' }} />;
+  return <Spinner size="sm" aria-hidden="true" className="shrink-0" classNames={{ wrapper: '!size-3' }} />;
 }
 
 function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, stageFailure, working }: {

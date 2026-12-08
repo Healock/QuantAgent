@@ -46,6 +46,11 @@ COPY migrations/ ./migrations/
 COPY sandbox/ ./sandbox/
 COPY run.py ./
 COPY --chmod=755 scripts/token /usr/local/bin/token
+# Keep the shell entrypoint executable even if a build context uses CRLF.
+RUN sed -i 's/\r$//' /usr/local/bin/token && \
+    auth_dir="$(mktemp -d)" && \
+    QUANTAGENT_AUTH_DB="$auth_dir/state.sqlite3" token >/dev/null && \
+    rm "$auth_dir/state.sqlite3" && rmdir "$auth_dir"
 COPY --from=frontend-builder /app/frontend-next/dist ./frontend-next/dist
 COPY --from=frontend-builder /app/frontend-legacy/dist ./frontend-legacy/dist
 

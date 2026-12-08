@@ -1044,7 +1044,20 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
                 return log.scrollHeight - log.clientHeight - log.scrollTop < 2;
             }""")
             draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:05Z", "text": "", "thinking": True,
-                     "reasoning": "先检查波动\n" + "核对成交量与价格走势。" * 120}
+                     "reasoning": "先检查"}
+            page.evaluate("draft => window.publishReply(draft)", draft)
+            page.wait_for_function("""() => {
+                const lines = document.querySelector('[aria-label="思考过程"] [data-qa-line-reveal]');
+                return lines?.clientHeight && !getComputedStyle(lines.firstElementChild).maskImage.includes('gradient');
+            }""")
+            draft["reasoning"] += "波动"
+            page.evaluate("draft => window.publishReply(draft)", draft)
+            page.wait_for_function("""() => {
+                const lines = document.querySelector('[aria-label="思考过程"] [data-qa-line-reveal]');
+                return lines?.textContent === '先检查波动' && lines.clientHeight === lines.firstElementChild.offsetHeight &&
+                    getComputedStyle(lines.firstElementChild).maskImage.includes('gradient');
+            }""")
+            draft["reasoning"] += "\n" + "核对成交量与价格走势。" * 120
             page.evaluate("""draft => {
                 const log = document.querySelector('[aria-label="研究员消息记录"]');
                 window.replyFrames = [];

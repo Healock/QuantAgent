@@ -248,7 +248,7 @@ function ExecutionRow({ execution, arrival }: { execution: Execution; arrival: A
 
 function ReasoningText({ text, progressive }: { text: string; progressive?: boolean }) {
   return <section className="qa-muted whitespace-pre-wrap border-s-2 border-[var(--line-soft)] ps-2 text-xs [overflow-wrap:anywhere]" aria-label="思考过程">
-    <div className="mb-1 font-semibold">思考过程</div>{progressive ? <LineReveal>{text}</LineReveal> : text}
+    <div className="mb-1 font-semibold">思考过程</div>{progressive ? <LineReveal liveText={text}>{text}</LineReveal> : text}
   </section>;
 }
 
@@ -265,7 +265,7 @@ function ReplyPreview({ preview, role, onBodyReveal, progressive }: {
         <ExecutionTime at={preview.at} />
       </div>
       {preview.reasoning && <div className="px-3 py-2"><ReasoningText text={preview.reasoning} progressive={progressive} /></div>}
-      {preview.text ? (progressive ? <LineReveal onReveal={onBodyReveal}><ConversationReply text={preview.text} /></LineReveal> :
+      {preview.text ? (progressive ? <LineReveal liveText={preview.text} onReveal={onBodyReveal}><ConversationReply text={preview.text} /></LineReveal> :
         <ConversationReply text={preview.text} />) : !preview.reasoning && <div className="h-2" />}
     </div>
   </li>;

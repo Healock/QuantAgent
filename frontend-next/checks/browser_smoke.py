@@ -160,7 +160,9 @@ def exercise(url):
             request = route.request
             path = request.url[len(url):].partition("?")[0]
             if not request.url.startswith(f"{url}/"):
-                unexpected.append(request.url)
+                # The optional self-hosted fonts are absent in a fresh checkout.
+                if request.resource_type != "font" or urlsplit(request.url).hostname != "cdn.fontshare.com":
+                    unexpected.append(request.url)
                 return route.abort()
             if not path.startswith("/api/"):
                 return route.continue_()

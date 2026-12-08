@@ -36,9 +36,9 @@ export type ConversationEvent = { id: string; role: Role; at: string } & (
 );
 export type ModelRequest = { index: number; requested_max_tokens?: number; input_tokens?: number; output_tokens?: number;
   reasoning_tokens?: number; stop_reason?: string; outcome: string; elapsed_ms: number; request_bytes?: number;
-  request_limit_bytes?: number; request_bytes_incomplete?: boolean };
+  request_limit_bytes?: number; request_bytes_incomplete?: boolean; reasoning?: string };
 export type TimelineEvent = ConversationEvent & { work_id: string };
-export type LiveReply = { id: string; work_id: string; at: string; text: string; thinking: boolean };
+export type LiveReply = { id: string; work_id: string; at: string; text: string; thinking: boolean; reasoning?: string };
 export type RoleTimeline = { events: TimelineEvent[]; older_before: string | null; preview?: LiveReply;
   live: { work_id: string; state: ChatState } | null;
   works: Record<string, { kind: string; status: string; as_of: string }> };

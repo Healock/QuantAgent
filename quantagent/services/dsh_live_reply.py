@@ -34,17 +34,38 @@ def public_text(protocol, event):
             yield obj(obj(choices[0]).get("delta")).get("content")
 
 
-def thinking_event(protocol, event):
+def reasoning_text(protocol, event):
     if protocol == "deepseek-official":
-        return obj(event.get("delta")).get("type") == "thinking_delta"
-    if protocol == "google":
+        delta = obj(event.get("delta"))
+        block = obj(event.get("content_block"))
+        if event.get("type") == "content_block_delta" and delta.get("type") == "thinking_delta":
+            yield delta.get("thinking")
+        elif event.get("type") == "content_block_start" and block.get("type") == "thinking":
+            yield block.get("thinking")
+    elif protocol == "google":
         candidates = event.get("candidates")
         content = obj(obj(candidates[0]).get("content")) if isinstance(candidates, list) and candidates else {}
         parts = content.get("parts")
-        return isinstance(parts, list) and any(obj(part).get("thought") is True for part in parts)
-    choices = event.get("choices")
-    delta = obj(obj(choices[0]).get("delta")) if isinstance(choices, list) and choices else {}
-    return bool(delta.get("reasoning_content") or delta.get("reasoning"))
+        if isinstance(parts, list):
+            for part in map(obj, parts):
+                if part.get("thought") is True:
+                    yield part.get("text")
+    else:
+        choices = event.get("choices")
+        if isinstance(choices, list) and choices:
+            delta = obj(obj(choices[0]).get("delta"))
+            yield delta.get("reasoning_content") or delta.get("reasoning")
+
+
+def redact(text, secret):
+    if not secret:
+        return text
+    text = text.replace(secret, "[redacted]")
+    # Hold back a suffix that might be the start of a split credential.
+    for length in range(min(len(text), len(secret) - 1), 0, -1):
+        if text.endswith(secret[:length]):
+            return text[:-length]
+    return text
 
 
 @dataclass
@@ -53,22 +74,21 @@ class LiveReply:
     at: datetime
     text: str = ""
     done: bool = False
-    thinking: bool = False
+    reasoning: str = ""
 
-    def append(self, text):
-        if isinstance(text, str) and text:
-            self.text += text[:MAX_REPLY_CHARS - len(self.text)]
+    def feed(self, protocol, event):
+        for text in reasoning_text(protocol, event):
+            if isinstance(text, str):
+                self.reasoning += text[:MAX_REPLY_CHARS - len(self.reasoning)]
+        for text in public_text(protocol, event):
+            if isinstance(text, str):
+                self.text += text[:MAX_REPLY_CHARS - len(self.text)]
+
+    def visible_reasoning(self, secret):
+        return redact(self.reasoning, secret).lstrip()
 
     def visible_text(self, secret):
-        text = self.text
-        if secret:
-            text = text.replace(secret, "[redacted]")
-            # Hold back a suffix that might be the start of a split credential.
-            for length in range(min(len(text), len(secret) - 1), 0, -1):
-                if text.endswith(secret[:length]):
-                    text = text[:-length]
-                    break
-        text = text.lstrip()
+        text = redact(self.text, secret).lstrip()
         if text.startswith("{"):
             return ""
         # Keep structured conclusions for the existing field-by-field renderer.
@@ -109,4 +129,5 @@ def live_reply(group_id, role, work_id):
         return None
     scope, (reply, secret) = latest
     return {"id": str(reply.id), "work_id": str(scope[1]), "at": reply.at.isoformat(),
-            "text": reply.visible_text(secret), "thinking": reply.thinking and not reply.text}, reply.at
+            "text": reply.visible_text(secret), "thinking": bool(reply.reasoning and not reply.text and not reply.done),
+            "reasoning": reply.visible_reasoning(secret)}, reply.at

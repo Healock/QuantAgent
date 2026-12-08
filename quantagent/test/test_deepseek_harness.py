@@ -178,7 +178,7 @@ async def test_broker_budget_and_safe_stream_metrics(monkeypatch):
     reports = []
     saved = []
 
-    async def persist(metrics, elapsed, outcome):
+    async def persist(metrics, elapsed, outcome, _reasoning):
         saved.append((metrics.fields(), outcome))
 
     def upstream(request):
@@ -213,7 +213,7 @@ async def test_model_gateway_bounds_chunked_requests_and_persists_body_rejection
     diagnostics, saved, forwarded = [], [], []
     monkeypatch.setattr(dsh_sandbox, "MODEL_REQUEST_MAX_BYTES", len(payload))
 
-    async def persist(metrics, elapsed, outcome):
+    async def persist(metrics, elapsed, outcome, _reasoning):
         saved.append((metrics.fields(), outcome))
 
     def upstream(request):

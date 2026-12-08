@@ -121,14 +121,13 @@ const modelStops: Record<string, string> = { stop: '正常结束', tool_call: '�
 const tokenCount = (value: number) => `${value.toLocaleString('zh-CN')} tokens`;
 
 type Arrival = (id: string) => number | undefined;
-const noArrival: Arrival = () => undefined;
 
-function useEntrance(arrivalDelay?: number) {
+function useEntrance(arrivalDelay?: number, offset = 0) {
   const [delay] = useState(arrivalDelay);
   return {
-    initial: delay === undefined ? false as const : { opacity: 0.06 },
-    animate: { opacity: 1 },
-    transition: { duration: 0.42, delay, ease: 'easeOut' as const },
+    initial: delay === undefined ? false as const : { opacity: 0.06, y: offset },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: offset ? 0.48 : 0.42, delay, ease: 'easeOut' as const },
   };
 }
 
@@ -167,16 +166,17 @@ function ExecutionTime({ at }: { at: string }) {
   return <time className="qa-muted ml-auto text-xs tabular-nums" dateTime={at}>{displayTime(at, 'clock')}</time>;
 }
 
-function ModelDetails({ event }: { event: NonNullable<Execution['model']> }) {
+function ModelDetails({ event, arrivalDelay }: { event: NonNullable<Execution['model']>; arrivalDelay?: number }) {
+  const entrance = useEntrance(arrivalDelay);
   const { index, elapsed_ms, requested_max_tokens, input_tokens, output_tokens, reasoning_tokens, stop_reason, outcome,
     request_bytes, request_limit_bytes, request_bytes_incomplete } = event.data;
   const stop = outcome === 'forwarded' ? modelStops[stop_reason ?? ''] ?? '未返回停止原因' : reasons[outcome] ?? '请求中断';
   return <details className="group">
-    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
+    <motion.summary {...entrance} className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
       <span className="font-semibold">模型请求 #{index} · {stop} · {(elapsed_ms / 1000).toFixed(2)} 秒</span>
       <ExecutionTime at={event.at} />
       <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
-    </summary>
+    </motion.summary>
     <div className="qa-muted grid gap-1 border-t border-[var(--line-soft)] px-3 py-2 text-xs [overflow-wrap:anywhere]">
       {request_bytes !== undefined && <div>请求体：{request_bytes_incomplete ? '至少 ' : ''}{request_bytes.toLocaleString()} 字节
         {request_limit_bytes !== undefined && ` · 上限 ${request_limit_bytes.toLocaleString()} 字节`}</div>}
@@ -186,12 +186,13 @@ function ModelDetails({ event }: { event: NonNullable<Execution['model']> }) {
         <div>实际输出：{output_tokens === undefined ? '未返回' : tokenCount(output_tokens)}</div>
         <div>推理用量：{reasoning_tokens === undefined ? '未返回' : tokenCount(reasoning_tokens)}</div>
       </>}
+      {event.data.reasoning && <ReasoningText text={event.data.reasoning} />}
     </div>
   </details>;
 }
 
 function ToolStatus({ tool, arrivalDelay }: { tool: ToolExecution; arrivalDelay?: number }) {
-  const entrance = useEntrance(arrivalDelay);
+  const entrance = useEntrance(arrivalDelay, 4);
   const { result } = tool;
   const suppliedFile = result && !result.data.failed &&
     /^<path>(?:[^<>\r\n]*\/)?(evidence|review)\.json<\/path>/.exec(result.data.text)?.[1];
@@ -215,8 +216,7 @@ function ToolStatus({ tool, arrivalDelay }: { tool: ToolExecution; arrivalDelay?
 
 function ExecutionTool({ tool, arrival }: { tool: ToolExecution; arrival: Arrival }) {
   const { call, result } = tool;
-  const rowDelay = arrival((tool.call ?? tool.result).id);
-  const entrance = useEntrance(rowDelay);
+  const entrance = useEntrance(call ? arrival(call.id) : undefined, 5);
   return <motion.li {...entrance} className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-0.5 py-1">
     {call && <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
       <TerminalRounded className="!size-4 text-[var(--plum-11)]" aria-hidden="true" />
@@ -224,22 +224,26 @@ function ExecutionTool({ tool, arrival }: { tool: ToolExecution; arrival: Arriva
       <ExecutionTime at={call.at} />
     </div>}
     <ToolStatus key={result?.id ?? 'pending'} tool={tool}
-      arrivalDelay={rowDelay === undefined && result ? arrival(result.id) : undefined} />
+      arrivalDelay={result ? arrival(result.id) : undefined} />
   </motion.li>;
 }
 
 function ExecutionRow({ execution, arrival }: { execution: Execution; arrival: Arrival }) {
-  const rowDelay = arrival(execution.anchor.id);
-  const entrance = useEntrance(rowDelay);
-  return <motion.li {...entrance} className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
+  return <li className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
     <div data-nw-ui className="nw-message-content min-w-0 rounded-lg text-xs">
-      {execution.model && <ModelDetails event={execution.model} />}
+      {execution.model && <ModelDetails event={execution.model} arrivalDelay={arrival(execution.model.id)} />}
       {execution.tools.length > 0 && <ul aria-label="工具执行" className={`divide-y divide-[var(--line-soft)] px-3 py-0.5 ${execution.model ? 'border-t border-[var(--line-soft)]' : ''}`}>
         {execution.tools.map(tool => <ExecutionTool key={(tool.call ?? tool.result).id} tool={tool}
-          arrival={rowDelay === undefined ? arrival : noArrival} />)}
+          arrival={arrival} />)}
       </ul>}
     </div>
-  </motion.li>;
+  </li>;
+}
+
+function ReasoningText({ text }: { text: string }) {
+  return <section className="qa-muted whitespace-pre-wrap border-s-2 border-[var(--line-soft)] ps-2 text-xs [overflow-wrap:anywhere]" aria-label="思考过程">
+    <div className="mb-1 font-semibold">思考过程</div>{text}
+  </section>;
 }
 
 function ReplyPreview({ preview, role }: { preview: LiveReply; role: Role }) {
@@ -252,7 +256,8 @@ function ReplyPreview({ preview, role }: { preview: LiveReply; role: Role }) {
         </span>
         <ExecutionTime at={preview.at} />
       </div>
-      {preview.text ? <ConversationReply text={preview.text} /> : <div className="h-2" />}
+      {preview.reasoning && <div className="px-3 py-2"><ReasoningText text={preview.reasoning} /></div>}
+      {preview.text ? <ConversationReply text={preview.text} /> : !preview.reasoning && <div className="h-2" />}
     </div>
   </li>;
 }
@@ -304,7 +309,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const arrivals = new Map<string, number>();
   if (animateArrivals) for (const event of newest?.events ?? []) {
     if (event.kind === 'status' && event.data.status !== 'retrying' && !(event.data.status === 'failed' && event.data.reason)) continue;
-    if (!previousTail || compareEventIds(event.id, previousTail) > 0) arrivals.set(event.id, Math.min(arrivals.size * 0.065, 0.26));
+    if (!previousTail || compareEventIds(event.id, previousTail) > 0) arrivals.set(event.id, Math.min(arrivals.size * 0.12, 0.72));
   }
   const arrival: Arrival = id => arrivals.get(id);
   const events = older ? mergeEvents(older.events, newest?.events ?? []) : newest?.events ?? [];
@@ -343,7 +348,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
       prependPosition.current = undefined;
     }
     log.scrollTop = followNewest.current ? log.scrollHeight : readingPosition.current;
-  }, [active, firstId, latestId, older?.older_before, preview?.id, preview?.text]);
+  }, [active, firstId, latestId, older?.older_before, preview?.id, preview?.text, preview?.reasoning]);
 
   async function loadOlder() {
     if (!cursor || loadingOlder) return;

@@ -108,11 +108,11 @@ RESPONSES = {
 }
 
 
-def expect_activity_at_bottom_right(page, capsule):
+def expect_activity_at_bottom_right(page, capsule, bottom=16):
     expect(capsule).to_be_in_viewport()
     box = capsule.bounding_box()
     assert abs(page.evaluate("innerWidth") - box["x"] - box["width"] - 16) < 1
-    assert abs(page.evaluate("innerHeight") - box["y"] - box["height"] - 16) < 1
+    assert abs(page.evaluate("innerHeight") - box["y"] - box["height"] - bottom) < 1
 
 
 def exercise(url):
@@ -817,11 +817,14 @@ def exercise(url):
         expect(left.get_by_text("请解释最后判断", exact=True)).to_be_visible()
         page.get_by_role("link", name="共享工作区", exact=True).click()
         expect(page.get_by_text("跨角色共享笔记", exact=True)).to_be_visible()
+        shell = page.locator(".qa-console > .nw-shell")
+        shell_height = shell.bounding_box()["height"]
         active_items[:] = [{"run_id": "test-run", "revision": 1, "kind": "conversation", "group_id": "group-1",
                            "group_name": "观察小组", "target_id": "direct-1", "role": "judge", "phase": "generating"}]
         capsule = page.get_by_role("complementary", name="Agent 活动")
         expect(capsule.get_by_text("生成中", exact=True)).to_be_visible(timeout=8000)
         expect_activity_at_bottom_right(page, capsule)
+        assert shell.bounding_box()["height"] == shell_height
         expect(page.locator("header").get_by_text("0.0.2-beta.1", exact=True)).to_be_visible()
         nav.get_by_role("link", name="系统管理").click()
         expect(capsule.get_by_text("生成中", exact=True)).to_be_visible()
@@ -847,7 +850,7 @@ def exercise(url):
         send_button = left.get_by_role("button", name="发送", exact=True)
         expect(send_button).to_be_in_viewport()
         send_box = send_button.bounding_box()
-        assert send_box["y"] + send_box["height"] <= capsule.bounding_box()["y"]
+        assert send_box["x"] + send_box["width"] <= capsule.bounding_box()["x"]
         active_items[0].update(revision=3, phase="failed", error="DSH_PROMPT_TOO_LONG",
                                prompt_budget={"stage": "judge", "prompt_chars": 15132, "limit_chars": 12000})
         expect(capsule.get_by_text("终审 · QA 发送前拦截 · 15,132 / 12,000 字符", exact=True)).to_be_visible(timeout=8000)
@@ -881,9 +884,17 @@ def exercise(url):
         mobile_send = mobile_left.get_by_role("button", name="发送", exact=True)
         expect(mobile_send).to_be_in_viewport()
         mobile_capsule = mobile.get_by_role("complementary", name="Agent 活动")
-        expect_activity_at_bottom_right(mobile, mobile_capsule)
+        expect_activity_at_bottom_right(mobile, mobile_capsule, bottom=72)
+        mobile_shell = mobile.locator(".qa-console > .nw-shell")
+        shell_height = mobile_shell.bounding_box()["height"]
         send_box = mobile_send.bounding_box()
-        assert send_box["y"] + send_box["height"] <= mobile_capsule.bounding_box()["y"]
+        capsule_box = mobile_capsule.bounding_box()
+        assert capsule_box["y"] + capsule_box["height"] <= send_box["y"]
+        active_items.clear()
+        expect(mobile_capsule).to_have_count(0, timeout=8000)
+        assert mobile_shell.bounding_box()["height"] == shell_height
+        current = mobile_send.bounding_box()
+        assert abs(current["y"] - send_box["y"]) < 1, (send_box, current)
         expect(mobile.locator("header").get_by_text("0.0.2-beta.1", exact=True)).to_be_in_viewport()
         active_items.clear()
         if folder := os.getenv("QA_SCREEN_DIR"):
@@ -958,21 +969,25 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
         return {"id": str(index), "role": role, "at": "2026-12-05T00:00:05Z", "kind": "message",
                 "data": {"text": f"淡入测试 {index}"}}
 
-    conversation_rows[:] = [message(index) for index in range(1, 82)] + [message(82, "reviewer")]
     for preference, index in [("no-preference", 83), ("reduce", 86)]:
+        conversation_rows[:] = [message(index) for index in range(1, 82)] + [message(82, "reviewer")]
         page = browser.new_page(reduced_motion=preference)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/*", fixture)
         page.add_init_script("""(() => {
             window.arrivals = {};
-            const item = 'div[aria-label$="消息记录"] > ol > li, ul[aria-label="工具执行"] > li, ul[aria-label="工具执行"] > li > div:last-child';
+            const item = 'div[aria-label$="消息记录"] > ol > li.nw-message, .nw-message details > summary, ul[aria-label="工具执行"] > li, ul[aria-label="工具执行"] > li > div:last-child';
             new MutationObserver(records => {
                 for (const record of records) {
                     const nodes = record.type === 'attributes' ? [record.target] : [...record.addedNodes];
                     for (const node of nodes) if (node instanceof HTMLElement) {
-                        for (const row of [node, ...node.querySelectorAll('li')]) {
+                        for (const row of [node, ...node.querySelectorAll(item)]) {
                             if (!row.matches(item)) continue;
-                            const label = row.textContent.match(/淡入测试 [0-9]+|调用工具 · fade-check|模型请求 #7|工具执行失败/)?.[0];
+                            const text = row.matches('ul[aria-label="工具执行"] > li') ? row.firstElementChild.textContent : row.textContent;
+                            const label = text.match(/淡入测试 [0-9]+|^调用工具 · (?:fade-check|qa_macro)|^模型请求 #7|^工具执行失败|^工具结果/)?.[0];
+                            if (label === '模型请求 #7' && !row.matches('summary')) continue;
+                            if (label?.startsWith('调用工具') && !row.matches('li')) continue;
+                            if (label === '工具结果' && !row.matches('ul[aria-label="工具执行"] > li > div:last-child')) continue;
                             if (!label) continue;
                             (window.arrivals[label] ??= []).push(Number(getComputedStyle(row).opacity));
                         }
@@ -986,17 +1001,21 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
         log.get_by_role("button", name="加载更早消息").click()
         expect(log.get_by_text("淡入测试 1", exact=True)).to_be_attached()
         conversation_rows.append(message(index))
+        if preference == "reduce":
+            conversation_rows.append({**message(93), "kind": "tool_call", "data": {"name": "fade-check"}})
         if preference == "no-preference":
             conversation_rows.extend([
                 {**message(84), "kind": "model_request", "data": {"index": 7, "outcome": "forwarded",
                     "stop_reason": "tool_call", "elapsed_ms": 1250}},
+                {**message(85), "kind": "tool_call", "data": {"name": "qa_macro", "call_id": "macro-1"}},
+                {**message(86), "kind": "tool_result", "data": {"text": "同批工具结果", "call_id": "macro-1"}},
                 {**message(87), "kind": "tool_call", "data": {"name": "fade-check", "call_id": "read-1"}},
                 {**message(88), "kind": "tool_call", "data": {"name": "qa_market", "call_id": "market-1"}},
             ])
             card = log.locator("ol > li").filter(has_text="模型请求 #7")
             expect(card.get_by_text("调用工具 · fade-check", exact=True)).to_be_visible()
             expect(card.get_by_text("暂未返回结果", exact=True)).to_have_count(2)
-            for label in ("淡入测试 83", "模型请求 #7"):
+            for label in ("淡入测试 83", "模型请求 #7", "调用工具 · fade-check", "调用工具 · qa_macro", "工具结果"):
                 page.wait_for_function("label => window.arrivals[label]?.includes(1)", arg=label)
                 assert page.evaluate("label => window.arrivals[label][0] < 0.2", label)
             conversation_rows.extend([
@@ -1010,18 +1029,28 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             assert page.evaluate("window.arrivals['工具执行失败'].some(value => value < 0.2)")
             tools.filter(has_text="qa_market").get_by_text("工具执行失败", exact=True).click()
             expect(card.get_by_text("行情工具的错误详情", exact=True)).to_be_visible()
-            draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:06Z", "text": "", "thinking": True}
+            draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:06Z", "text": "", "thinking": True, "reasoning": "先检查波动"}
             conversation_previews["researcher"] = draft
             preview = log.get_by_label("实时回复")
             expect(preview.get_by_text("思考中", exact=True)).to_be_visible()
+            thought = preview.get_by_label("思考过程")
+            expect(thought).to_contain_text("先检查波动")
+            draft["reasoning"] += "，再核对成交量。"
+            expect(thought).to_contain_text("先检查波动，再核对成交量。")
             draft.update(text="我先核对行情", thinking=False)
             expect(preview.get_by_text("我先核对行情", exact=True)).to_be_visible()
             draft["text"] += "，然后复查新闻。"
             expect(preview.get_by_text("我先核对行情，然后复查新闻。", exact=True)).to_be_visible()
-            conversation_rows.append({**message(91), "data": {"text": draft["text"]}})
+            conversation_rows.extend([
+                {**message(91), "kind": "model_request", "data": {"index": 8, "outcome": "forwarded",
+                    "stop_reason": "stop", "elapsed_ms": 1250, "reasoning": draft["reasoning"]}},
+                {**message(92), "data": {"text": draft["text"]}},
+            ])
             conversation_previews.clear()
             expect(preview).to_have_count(0)
             expect(log.get_by_text(draft["text"], exact=True)).to_have_count(1)
+            log.get_by_text("模型请求 #8", exact=False).click()
+            expect(log.get_by_label("思考过程")).to_contain_text(draft["reasoning"])
             conversation_rows.append(message(85, "reviewer"))
             page.get_by_role("tab", name="独立复核员", exact=True).click()
             expect(page.get_by_text("淡入测试 85", exact=True)).to_be_visible()
@@ -1029,6 +1058,8 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
         else:
             expect(log.get_by_text("淡入测试 86", exact=True)).to_be_visible()
             assert page.evaluate("window.arrivals['淡入测试 86']?.every(value => value === 1)")
+            expect(log.get_by_text("调用工具 · fade-check", exact=True)).to_be_visible()
+            assert page.evaluate("window.arrivals['调用工具 · fade-check']?.every(value => value === 1)")
         for label in ("淡入测试 81", "淡入测试 1"):
             assert page.evaluate("label => window.arrivals[label]?.every(value => value === 1)", label)
         page.close()

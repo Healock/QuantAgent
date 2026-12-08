@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { createPortal } from 'react-dom';
+import { Link, useMatch } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import { Spinner } from '@heroui/spinner';
 import CheckCircleOutlineRounded from '@mui/icons-material/CheckCircleOutlineRounded';
@@ -9,10 +10,11 @@ import { activityPhaseLabel, isActivityRunning, useActivities } from './activiti
 
 export function ActivityCapsule() {
   const { items, offline } = useActivities();
+  const inGroupConversation = useMatch('/groups/:groupId');
   const [expanded, setExpanded] = useState(false);
   if (!items.length) return null;
   const visible = [...items].reverse().slice(0, expanded ? items.length : 3);
-  return <aside aria-label="Agent 活动" className="z-30 row-start-2 grid max-h-[40dvh] w-max max-w-[min(20rem,calc(100vw-2rem))] justify-self-end gap-1 overflow-auto rounded-xl p-1.5 napcat-surface shadow-lg [margin-inline-end:max(1rem,env(safe-area-inset-right))] mb-[max(1rem,env(safe-area-inset-bottom))]">
+  return createPortal(<aside aria-label="Agent 活动" className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 grid max-h-[40dvh] w-max max-w-[min(20rem,calc(100vw-2rem))] gap-1 overflow-auto rounded-xl p-1.5 napcat-surface shadow-lg ${inGroupConversation ? 'max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:max-w-[14rem]' : ''}`}>
     {offline && <p className="px-2 text-xs qa-muted" role="status">状态更新中断</p>}
     {visible.map(item => {
       const label = item.kind === 'backtest' ? '策略回测' : item.role ? roleNames[item.role] : 'Agent';
@@ -32,5 +34,5 @@ export function ActivityCapsule() {
     {items.length > 3 && <Button data-nw-ui size="sm" variant="light" aria-expanded={expanded} onPress={() => setExpanded(value => !value)}>
       {expanded ? '收起' : `还有 ${items.length - 3} 项`}
     </Button>}
-  </aside>;
+  </aside>, document.body);
 }

@@ -15,7 +15,7 @@ import { useResource } from '../useResource';
 import { QueryFeedback } from '../workspace';
 import { ConversationReply } from './conversation-reply';
 import { conversationRows, type Execution, type ToolExecution } from './conversation-execution';
-import { conversation, describePromptBudget, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
+import { conversation, describePromptBudget, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type LiveReply, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
 
 const meetingStatus: Record<string, string> = { QUEUED: '等待运行', ANALYZING: '运行中', COMPLETED: '已完成', FAILED: '未完成' };
 const verdicts: Record<string, string> = { OBSERVED: '已记录观察', REVIEW_REQUESTED: '已发起评审', SUBMIT: '已记录提案', DEFER: '暂不提交', REJECT: '不提交' };
@@ -242,6 +242,21 @@ function ExecutionRow({ execution, arrival }: { execution: Execution; arrival: A
   </motion.li>;
 }
 
+function ReplyPreview({ preview, role }: { preview: LiveReply; role: Role }) {
+  return <li className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
+    <div data-nw-ui className="nw-message-content rounded-lg" aria-label="实时回复">
+      <div className="flex flex-wrap items-center gap-x-2 px-3 pt-2 text-xs">
+        <span className="font-bold text-[var(--ink)]">{roleNames[role]}</span>
+        <span className="qa-muted inline-flex items-center gap-1.5" role="status">
+          <RoleActivityIcon />{preview.thinking ? '思考中' : '生成回复中'}
+        </span>
+        <ExecutionTime at={preview.at} />
+      </div>
+      {preview.text ? <ConversationReply text={preview.text} /> : <div className="h-2" />}
+    </div>
+  </li>;
+}
+
 const chatLabels: Record<ChatState, string> = { waiting: '正式判断中 · 可留言', ready: '在线', busy: '等待回复', closed: '会话已关闭' };
 
 function loadRoleTimeline(key: string, signal: AbortSignal) {
@@ -267,7 +282,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   direct: boolean; onDirect: () => void; stageFailure?: Failure; working?: string;
 }) {
   const displayTime = useDisplayTime();
-  const live = useResource(`${groupId}/${role}/${work ?? ''}`, loadRoleTimeline, active ? 2_000 : undefined);
+  const live = useResource(`${groupId}/${role}/${work ?? ''}`, loadRoleTimeline, active ? (working ? 750 : 1_500) : undefined);
   const [older, setOlder] = useState<RoleTimeline>();
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyError, setHistoryError] = useState('');
@@ -281,6 +296,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const readingPosition = useRef(0);
   const reducedMotion = useReducedMotion();
   const newest = live.data;
+  const preview = newest?.preview;
   const previousTimeline = useRef<{ active: boolean; snapshot?: RoleTimeline; catchingUp: boolean }>({ active, catchingUp: false });
   const previous = previousTimeline.current;
   const animateArrivals = active && previous.active && !previous.catchingUp && previous.snapshot !== undefined && !reducedMotion;
@@ -327,7 +343,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
       prependPosition.current = undefined;
     }
     log.scrollTop = followNewest.current ? log.scrollHeight : readingPosition.current;
-  }, [active, firstId, latestId, older?.older_before]);
+  }, [active, firstId, latestId, older?.older_before, preview?.id, preview?.text]);
 
   async function loadOlder() {
     if (!cursor || loadingOlder) return;
@@ -397,7 +413,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
         加载更早消息
       </Button></div>}
       {historyError && <p className="text-danger text-xs" role="alert">{historyError}</p>}
-      {messages.length ? <ol className="flex min-w-0 flex-col gap-2 p-0">
+      {messages.length || preview ? <ol className="flex min-w-0 flex-col gap-2 p-0">
         {messages.map(({ event, execution }, index) => {
           return <Fragment key={event.id}>
             {!work && messages[index - 1]?.event.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
@@ -408,6 +424,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
               <Event event={event} arrivalDelay={arrival(event.id)} />}
           </Fragment>;
         })}
+        {preview && <ReplyPreview key={`preview/${preview.id}`} preview={preview} role={role} />}
       </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}
     </motion.div>
     <div className="grid shrink-0 gap-1 border-t border-[var(--line-soft)] px-2 py-2 sm:px-3">

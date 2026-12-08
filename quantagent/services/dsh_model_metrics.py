@@ -47,9 +47,10 @@ class ModelRequestMetrics:
 
 
 class ModelSSEMetrics:
-    def __init__(self, protocol, metrics):
+    def __init__(self, protocol, metrics, on_event=None):
         self.protocol = protocol
         self.metrics = metrics
+        self.on_event = on_event
         self.line = bytearray()
         self.event = bytearray()
         self.skip = False
@@ -97,6 +98,8 @@ class ModelSSEMetrics:
             else:
                 if isinstance(value, dict):
                     self._record(value)
+                    if self.on_event:
+                        self.on_event(value)
         self.event.clear()
         self.skip = False
 

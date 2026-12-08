@@ -3,20 +3,25 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from quantagent.models.bot_instance import BotInstance
 from quantagent.models.bot_strategy import BacktestRun, BacktestTrade, BotStrategy, BotStrategyVersion, StrategyStatus
 from quantagent.models.market_candle import MarketCandle
+from quantagent_strategy.factors import FactorError
+from quantagent.services.factor_registry import FactorNotFound, require_research_group
 from quantagent.services.strategy_engine import (
     BacktestOptions,
+    activate_exact_strategy_version,
     can_hard_delete_strategy,
     create_strategy_from_python_source,
     latest_backtest_for_version,
     latest_backtests_by_dataset,
     latest_strategy_version,
+    promote_research_strategy_draft,
     record_strategy_event,
     run_backtest_for_strategy,
     serialize_backtest,
@@ -101,7 +106,7 @@ async def list_strategies(
     include_archived: bool = False,
     limit: int = Query(200, ge=1, le=1000),
 ):
-    query = BotStrategy.all()
+    query = BotStrategy.filter(owner_group_id__isnull=True)
     if bot_id:
         query = query.filter(bot_id=bot_id)
     if status:
@@ -137,7 +142,7 @@ async def list_strategies(
 
 
 async def _get_strategy(strategy_id: str) -> BotStrategy:
-    strategy = await BotStrategy.get_or_none(id=strategy_id)
+    strategy = await BotStrategy.get_or_none(id=strategy_id, owner_group_id__isnull=True)
     if not strategy:
         raise HTTPException(status_code=404, detail="Strategy not found.")
     return strategy
@@ -178,6 +183,44 @@ async def create_manual_strategy(payload: StrategySourcePayload):
         "status": "success",
         "data": {"strategy": await _serialize_strategy_detail(strategy), "backtest": None},
     }
+
+
+@router.get("/group-drafts")
+async def list_group_strategy_drafts(
+    group_id: UUID, include_source: bool = False, limit: int = Query(50, ge=1, le=100),
+):
+    try:
+        await require_research_group(group_id)
+    except FactorNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+    drafts = await BotStrategy.filter(owner_group_id=group_id).order_by("-created_at", "-id").limit(limit)
+    versions = await BotStrategyVersion.in_bulk([row.current_version_id for row in drafts if row.current_version_id])
+    rows = []
+    for draft in drafts:
+        row = serialize_strategy(draft)
+        version = versions.get(draft.current_version_id)
+        if version and version.strategy_id == draft.id:
+            row["latest_version"] = serialize_strategy_version(version, include_source=include_source)
+        rows.append(row)
+    return {"status": "success", "data": rows}
+
+
+class PromoteGroupDraftPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: UUID
+
+
+@router.post("/group-drafts/{strategy_id}/versions/{version_id}/promote")
+async def promote_group_strategy_draft(strategy_id: UUID, version_id: UUID, payload: PromoteGroupDraftPayload):
+    try:
+        strategy, version = await promote_research_strategy_draft(strategy_id, version_id, payload.account_id)
+    except FactorNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except FactorError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    row = serialize_strategy(strategy, version)
+    row["bot_id"] = str(strategy.bot_id)
+    return {"status": "success", "data": row}
 
 
 @router.get("/{strategy_id}")
@@ -229,7 +272,7 @@ async def restore_strategy_version(strategy_id: str, version_id: str, payload: O
     source_version = await BotStrategyVersion.get_or_none(id=version_id, strategy=strategy)
     if not source_version:
         raise HTTPException(status_code=404, detail="Strategy version not found.")
-    if source_version.source_language != "python" or not source_version.source_code:
+    if source_version.source_language not in {"python", "factor_dsl"} or not source_version.source_code:
         raise HTTPException(status_code=409, detail="Only Python versions with stored source code can be restored.")
     payload = payload or StrategyRestorePayload()
     bot = await strategy_runtime_context(strategy)
@@ -282,7 +325,7 @@ async def restore_strategy_version(strategy_id: str, version_id: str, payload: O
 async def clone_strategy(strategy_id: str):
     strategy = await _get_strategy(strategy_id)
     source_version = await latest_strategy_version(strategy)
-    if not source_version or source_version.source_language != "python" or not source_version.source_code:
+    if not source_version or source_version.source_language not in {"python", "factor_dsl"} or not source_version.source_code:
         raise HTTPException(status_code=400, detail="Only Python strategies with source code can be cloned.")
     bot = await strategy_runtime_context(strategy)
     clone, clone_version, errors = await create_strategy_from_python_source(
@@ -372,7 +415,7 @@ async def run_strategy_backtest(strategy_id: str, payload: Optional[StrategyBack
     )
     if not version:
         raise HTTPException(status_code=404, detail="Strategy version not found.")
-    if getattr(version, "source_language", "json_dsl") == "python" and version.validation_errors:
+    if getattr(version, "source_language", "json_dsl") in {"python", "factor_dsl"} and version.validation_errors:
         raise HTTPException(status_code=409, detail="Strategy version has validation errors; fix or restore a valid version before backtesting.")
 
     backtest = await run_backtest_for_strategy(
@@ -400,9 +443,28 @@ async def run_strategy_backtest(strategy_id: str, payload: Optional[StrategyBack
     return {"status": "success", "data": serialize_backtest(backtest)}
 
 
+class ActivateVersionPayload(BaseModel):
+    backtest_id: UUID
+
+
+@router.post("/{strategy_id}/versions/{version_id}/activate")
+async def activate_strategy_version(strategy_id: UUID, version_id: UUID, payload: ActivateVersionPayload):
+    strategy = await _get_strategy(str(strategy_id))
+    version = await BotStrategyVersion.get_or_none(id=version_id, strategy=strategy)
+    backtest = await BacktestRun.get_or_none(id=payload.backtest_id, strategy=strategy, strategy_version_id=version_id)
+    if not version or not backtest:
+        raise HTTPException(404, "Strategy version or matching backtest not found.")
+    try:
+        await activate_exact_strategy_version(strategy, version, backtest)
+    except FactorError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await strategy.refresh_from_db()
+    return {"status": "success", "data": serialize_strategy(strategy, version, backtest)}
+
+
 @router.get("/{strategy_id}/backtests/{backtest_id}/chart")
 async def get_strategy_backtest_chart(strategy_id: str, backtest_id: str):
-    strategy = await BotStrategy.get_or_none(id=strategy_id)
+    strategy = await BotStrategy.get_or_none(id=strategy_id, owner_group_id__isnull=True)
     if not strategy:
         return {"status": "error", "data": None, "message": "Strategy not found."}
     backtest = await BacktestRun.get_or_none(id=backtest_id, strategy=strategy)
@@ -419,21 +481,34 @@ async def get_strategy_backtest_chart(strategy_id: str, backtest_id: str):
     end = parse_dt(dataset.get("data_end") or metrics.get("data_end"))
     candle_limit = max(80, min(int(metrics.get("candles") or 5000), 5000))
 
-    candle_query = MarketCandle.filter(symbol=symbol, timeframe=timeframe)
-    dataset_exchange = dataset.get("exchange")
-    candle_source = dataset.get("candle_source")
-    if dataset_exchange:
-        candle_query = candle_query.filter(exchange=dataset_exchange)
-    elif metrics.get("data_provider") == "mock" or str(metrics.get("data_source") or "").startswith("market_candles_mock"):
-        candle_query = candle_query.filter(exchange="mock")
-    if candle_source:
-        candle_query = candle_query.filter(source=candle_source)
-    if start:
-        candle_query = candle_query.filter(timestamp__gte=start)
-    if end:
-        candle_query = candle_query.filter(timestamp__lte=end)
-    candles = await candle_query.order_by("-timestamp").limit(candle_limit)
-    candles = list(reversed(candles))
+    frozen = metrics.get("_frozen_ohlcv")
+    if frozen is not None:
+        chart_candles = [{**row, "exchange": dataset.get("exchange"), "source": metrics.get("data_source")}
+                         for row in frozen]
+    else:
+        candle_query = MarketCandle.filter(symbol=symbol, timeframe=timeframe)
+        dataset_exchange = dataset.get("exchange")
+        candle_source = dataset.get("candle_source")
+        if dataset_exchange:
+            candle_query = candle_query.filter(exchange=dataset_exchange)
+        elif metrics.get("data_provider") == "mock" or str(metrics.get("data_source") or "").startswith("market_candles_mock"):
+            candle_query = candle_query.filter(exchange="mock")
+        if candle_source:
+            candle_query = candle_query.filter(source=candle_source)
+        if start:
+            candle_query = candle_query.filter(timestamp__gte=start)
+        if end:
+            candle_query = candle_query.filter(timestamp__lte=end)
+        candles = await candle_query.order_by("-timestamp").limit(candle_limit)
+        chart_candles = [
+            {
+                "time": row.timestamp.isoformat() if row.timestamp else None,
+                "open": float(row.open), "high": float(row.high), "low": float(row.low),
+                "close": float(row.close), "volume": float(row.volume),
+                "exchange": row.exchange, "source": row.source,
+            }
+            for row in reversed(candles)
+        ]
 
     trades = await BacktestTrade.filter(backtest=backtest).order_by("opened_at")
     signals = []
@@ -479,20 +554,8 @@ async def get_strategy_backtest_chart(strategy_id: str, backtest_id: str):
             "strategy": serialize_strategy(strategy, version, backtest),
             "symbol": symbol,
             "timeframe": timeframe,
-            "candles": [
-                {
-                    "time": row.timestamp.isoformat() if row.timestamp else None,
-                    "open": float(row.open),
-                    "high": float(row.high),
-                    "low": float(row.low),
-                    "close": float(row.close),
-                    "volume": float(row.volume),
-                    "exchange": row.exchange,
-                    "source": row.source,
-                }
-                for row in candles
-            ],
+            "candles": chart_candles,
             "signals": signals,
-            "metrics": metrics,
+            "metrics": {key: value for key, value in metrics.items() if key != "_frozen_ohlcv"},
         },
     }

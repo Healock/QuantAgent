@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from quantagent.services.mock_market import DEFAULT_MOCK_SCENARIO, serialize_mock_scenarios
 from quantagent.services.config_files import write_quantagent_config
+from quantagent.services.display_time import get_display_timezone, valid_display_timezone
 
 router = APIRouter()
 
@@ -99,7 +100,7 @@ class OpenClawRuntimePayload(BaseModel):
 
 
 class DisplayConfigPayload(BaseModel):
-    display_timezone: str = "Asia/Shanghai"
+    display_timezone: str = Field(min_length=1, max_length=100)
 
 
 MARKET_CONFIG_KEYS = set(MarketEnvSettings.model_fields.keys())
@@ -189,17 +190,23 @@ def _market_runtime_values() -> dict[str, Any]:
 
 @router.get("/basic")
 async def get_basic_config():
+    zone = _current_display_timezone()
     return {
         "status": "success",
         "data": _settings_to_schema(
             BasicEnvSettings(),
-            options={"QUANTAGENT_DISPLAY_TIMEZONE": DISPLAY_TIMEZONE_OPTIONS},
+            overrides={"QUANTAGENT_DISPLAY_TIMEZONE": zone},
+            options={"QUANTAGENT_DISPLAY_TIMEZONE": _display_options(zone)},
         ),
     }
 
 
 @router.put("/basic")
 async def update_basic_config(payload: dict[str, Any]):
+    key_name = "QUANTAGENT_DISPLAY_TIMEZONE"
+    display = _validate_display_timezone(payload[key_name]) if key_name in payload else None
+    if display:
+        payload = {**payload, key_name: display}
     try:
         _ensure_env_file()
         current = BasicEnvSettings()
@@ -216,25 +223,44 @@ async def update_basic_config(payload: dict[str, Any]):
                 value = "True" if value else "False"
             _set_env_value(key, str(value))
             os.environ[key] = str(value)
-        write_quantagent_config({"basic": {key: os.environ.get(key, "") for key in BasicEnvSettings.model_fields}})
+        snapshot = {"basic": {key: os.environ.get(key, "") for key in BasicEnvSettings.model_fields}}
+        if display:
+            snapshot["display"] = {"display_timezone": display}
+        write_quantagent_config(snapshot)
         return {"status": "success", "message": "Basic config saved. Restart engine to apply runtime settings."}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Basic config save failed: {exc}") from exc
 
 
+def _current_display_timezone() -> str:
+    return get_display_timezone(BasicEnvSettings().QUANTAGENT_DISPLAY_TIMEZONE)
+
+
+def _display_options(timezone: str) -> list[str]:
+    return list(dict.fromkeys([*DISPLAY_TIMEZONE_OPTIONS, timezone]))
+
+
+def _validate_display_timezone(value: object) -> str:
+    timezone = value.strip() if isinstance(value, str) else ""
+    if not valid_display_timezone(timezone):
+        raise HTTPException(status_code=422, detail="请输入有效的 IANA 时区，例如 Asia/Shanghai 或 UTC。")
+    return timezone
+
+
+def _display_response(timezone: str):
+    return {"status": "success", "data": {"display_timezone": timezone, "timezone_options": _display_options(timezone)}}
+
+
 @router.get("/display")
 async def get_display_config():
-    timezone = os.environ.get("QUANTAGENT_DISPLAY_TIMEZONE") or BasicEnvSettings().QUANTAGENT_DISPLAY_TIMEZONE
-    return {"status": "success", "data": {"display_timezone": timezone, "timezone_options": DISPLAY_TIMEZONE_OPTIONS}}
+    return _display_response(_current_display_timezone())
 
 
 @router.put("/display")
 async def update_display_config(payload: DisplayConfigPayload):
-    timezone = str(payload.display_timezone or "").strip() or "Asia/Shanghai"
-    _set_env_value("QUANTAGENT_DISPLAY_TIMEZONE", timezone)
-    os.environ["QUANTAGENT_DISPLAY_TIMEZONE"] = timezone
+    timezone = _validate_display_timezone(payload.display_timezone)
     write_quantagent_config({"display": {"display_timezone": timezone}})
-    return {"status": "success", "data": {"display_timezone": timezone, "timezone_options": DISPLAY_TIMEZONE_OPTIONS}}
+    return _display_response(timezone)
 
 
 @router.get("/market")

@@ -1,0 +1,45 @@
+.qa-console > .nw-shell { height: 100%; container-type: size; }
+.qa-brand small { display: block; color: var(--muted); font-weight: 500; }
+.qa-page-heading { display: flex; justify-content: space-between; align-items: end; gap: 1rem; padding: 1.25rem 0 .5rem; }
+.qa-page-heading h2 { color: var(--ink); font-size: clamp(28px, 3.5vw, 44px); font-weight: 700; line-height: 1.12; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.qa-eyebrow { color: var(--accent); font: 600 11px/1.5 var(--font-family-mono); letter-spacing: .1em; margin-bottom: .5rem; }
+.qa-muted { color: var(--muted); overflow-wrap: anywhere; }
+.qa-metric-grid, .qa-bot-grid, .qa-summary-grid { display: grid; align-items: start; gap: 16px; }
+.qa-metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.qa-bot-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr)); }
+.qa-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.qa-metric { display: block; padding: .15rem 0 .5rem; color: var(--ink); font: 600 32px/1.2 var(--font-family-mono); }
+.qa-bot-description { color: var(--muted); overflow-wrap: anywhere; margin-bottom: .5rem; }
+.qa-facts { display: grid; gap: .1rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); }
+.qa-facts div { padding: .45rem 0; min-width: 0; }
+.qa-facts dt { color: var(--muted); font-size: 12px; }
+.qa-facts dd { color: var(--ink); margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.qa-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.qa-chip { display: inline-flex; white-space: nowrap; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line-soft); background: var(--canvas); color: var(--muted); font-size: 12px; font-weight: 600; }
+.qa-chip--paper { background: var(--plum-3); border-color: var(--plum-7); color: var(--plum-12); }
+.qa-chip--live { background: var(--amber-3); border-color: var(--amber-8); color: var(--amber-12); }
+.qa-chip--running { background: var(--jade-3); border-color: var(--jade-7); color: var(--jade-12); }
+.qa-chip--error { background: var(--red-3); border-color: var(--red-7); color: var(--red-12); }
+.qa-link { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 600; width: fit-content; }
+.qa-link:hover { color: var(--accent-hover); text-decoration: underline; }
+.qa-link--button { padding: .5rem .8rem; white-space: nowrap; background: var(--accent-soft); border: .5px solid var(--accent-line); border-radius: 999px; }
+.qa-back { margin-top: .6rem; }
+.qa-empty, .qa-error { border: .5px solid var(--line-soft); padding: .85rem 1rem; border-radius: 12px; background: var(--surface); color: var(--muted); }
+.qa-error { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; justify-content: space-between; color: var(--danger); border-color: var(--red-7); background: var(--danger-soft); overflow-wrap: anywhere; }
+.qa-tabbar { display: flex; gap: 4px; padding: 4px; overflow-x: auto; width: fit-content; max-width: 100%; border-radius: 12px; border: .5px solid var(--accent-line); background: var(--accent-soft); }
+.qa-tabbar a { flex: none; padding: 6px 10px; border-radius: 8px; color: var(--muted); white-space: nowrap; }
+.qa-tabbar a:hover, .qa-tabbar a[aria-current='page'] { background: var(--plum-5); color: var(--plum-12); }
+.qa-terminal { background: #191621; color: #efecf5; font: 12px/1.6 var(--font-family-mono); border-radius: 10px; padding: .65rem 1rem; max-height: 52vh; overflow: auto; margin-bottom: .5rem; }
+.qa-terminal-line { padding: .45rem 0; overflow-wrap: anywhere; }
+.qa-terminal-line + .qa-terminal-line { border-top: 1px solid #ffffff26; }
+.qa-terminal pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #c9bedc; margin: 4px 0 0; }
+@media (max-width: 767px) {
+  .qa-page-heading { flex-direction: column; align-items: flex-start; }
+  .qa-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qa-summary-grid { grid-template-columns: 1fr; }
+}
+.qa-g-list li, .qa-g-timeline li, .qa-g-lesson { padding: .65rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.qa-g-list li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; }
+.qa-g-json { padding: .65rem; max-height: 22rem; overflow: auto; margin: .4rem 0; background: var(--surface); color: var(--ink); font: .82rem/1.5 var(--font-family-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.qa-g-table { width: 100%; margin: .5rem 0; font-size: .82rem; }
+.qa-g-table :is(th, td) { padding: .25rem; text-align: start; }

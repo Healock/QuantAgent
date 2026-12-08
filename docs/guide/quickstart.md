@@ -20,12 +20,12 @@ http://127.0.0.1:7800
 ## 前端
 
 ```powershell
-cd frontend
+cd frontend-next
 npm install
 npm run dev
 ```
 
-前端开发服务器只负责 React 应用。API 路径仍是 `/api/...`，本地开发时需要代理或通过后端构建产物访问。
+Docker 构建将新版工作台挂载到 `/`，旧版 `frontend-legacy/` 挂载到 `/legacy/`。
 
 ## 文档站
 

@@ -1,0 +1,12 @@
+@import '../../../frontend-next/src/napcat/fonts/webfonts.css';
+@import './theme.css';
+@import './features/bots.css';
+@import './features/analytics.css';
+@import './features/data-pages.css';
+@import './components.css';
+@import './layout.css';
+@import './features/legacy-pages.css';
+
+code, pre, kbd, samp {
+  font-family: var(--font-mono);
+}

@@ -201,11 +201,13 @@ async def record_paper_trade(
     quantity: Decimal,
     price: Decimal,
     metadata: dict[str, Any] | None = None,
+    *,
+    fee_rate: Decimal | None = None,
 ) -> BotPaperLedgerEntry:
     account = await ensure_paper_account(bot)
     paper_config = paper_account_config_for_bot(bot)
     notional = (quantity * price).quantize(Decimal("0.00000001"))
-    fee = (notional * paper_config["fee_rate"]).quantize(Decimal("0.00000001"))
+    fee = (notional * (paper_config["fee_rate"] if fee_rate is None else fee_rate)).quantize(Decimal("0.00000001"))
     side_upper = side.upper()
     position = await BotPaperPosition.get_or_none(account=account, symbol=symbol)
     position_state = (

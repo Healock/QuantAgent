@@ -1,0 +1,19 @@
+/* Adapted from NapCat WebUI styles/fonts.css and styles/globals.css (MIT, bietiaop). */
+@import './webfonts.css';
+
+:root {
+  --font-family-base: var(--qa-font-sans);
+  --font-family-mono: var(--qa-font-mono);
+}
+
+code, pre, kbd, samp {
+  font-family: var(--font-family-mono);
+}
+
+body {
+  font-family: var(--font-family-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  letter-spacing: 0.02em;
+}

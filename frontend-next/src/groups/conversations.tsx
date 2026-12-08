@@ -1,0 +1,427 @@
+import { useDisplayTime } from '../system/display-time';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Button } from '@heroui/button';
+import { Spinner } from '@heroui/spinner';
+import { Tab, Tabs } from '@heroui/tabs';
+import CheckCircleOutlineRounded from '@mui/icons-material/CheckCircleOutlineRounded';
+import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
+import TerminalRounded from '@mui/icons-material/TerminalRounded';
+import { motion, useReducedMotion } from 'framer-motion';
+import ChatInput from '../napcat/components/chat_input';
+import { activityPhaseLabel, isActivityRunning, useActivities } from '../system/activities';
+import { useResource } from '../useResource';
+import { QueryFeedback } from '../workspace';
+import { ConversationReply } from './conversation-reply';
+import { conversation, describePromptBudget, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
+
+const meetingStatus: Record<string, string> = { QUEUED: '等待运行', ANALYZING: '运行中', COMPLETED: '已完成', FAILED: '未完成' };
+const verdicts: Record<string, string> = { OBSERVED: '已记录观察', REVIEW_REQUESTED: '已发起评审', SUBMIT: '已记录提案', DEFER: '暂不提交', REJECT: '不提交' };
+const reasons: Record<string, string> = {
+  DSH_REVIEW_HANDOFF_NOT_READ: '尚未读取本轮冻结的评审材料。',
+  INSUFFICIENT_EVIDENCE: '不足两份有效独立意见，本轮未进入终审。',
+  DSH_REVIEW_INCOMPLETE: '复核员未完成第二轮，本轮不提交提案。',
+  DSH_JUDGMENT_INCOMPLETE: '终审员未返回有效结论。',
+  DSH_CLOSED_BAR_NOT_AVAILABLE: '行情源尚未提供这根已收盘 K 线。',
+  MARKET_DATA_INSUFFICIENT: '没有足够的连续收盘 K 线。',
+  DSH_MODEL_ENDPOINT_UNSUPPORTED: '当前角色模型供应商地址未获准用于 DSH。',
+  DSH_MODEL_KEY_UNAVAILABLE: '当前角色的模型 Key 不可用。',
+  DSH_SANDBOX_UNAVAILABLE: '未能启动或连接角色沙盒。',
+  DSH_DOCKER_UNAVAILABLE: 'Worker 无法连接 Docker。',
+  DSH_EVIDENCE_NOT_READ: '角色未成功读取本轮证据。',
+  DSH_TOOL_CALL_FAILED: '角色未能完成工具调用。',
+  DSH_MODEL_REQUEST_REJECTED: '模型供应商拒绝了该请求。请检查模型和供应商配置。',
+  DSH_INVALID_REPLY: '角色未返回有效的结构化结论。',
+  DSH_INVALID_REVISION: '复核意见与初判不一致，修订格式不成立。',
+  DSH_ROLE_TIMEOUT: '角色运行超时。',
+  INVALID_EVIDENCE_REFERENCE: '角色提交了无效的证据引用。',
+  DSH_TURN_FAILED: '运行时提前结束了本轮。未记录更具体的原因。',
+  DSH_SESSION_INTERRUPTED: '与角色运行时的连接中断。',
+  DSH_EMPTY_REPLY: '运行时结束后没有返回结论。',
+  DSH_SOURCE_DISABLED: '配置的研究行情源已停用。',
+  DSH_SOURCE_CHANGED: '研究行情配置已变更，请重新提交。',
+  WATCH_BOOTSTRAP_INCOMPLETE: '研究员没有成功注册监控条件；可调整配置后重新初始化。',
+  CANDIDATE_REVISION_NOT_FOUND: '提案引用的资料版本不存在或不在本轮范围内。',
+  CANDIDATE_BACKTEST_MISMATCH: '回测记录与提案引用的策略版本不匹配。',
+  WORKER_INTERRUPTED: '任务因服务中断而未完成。',
+  DSH_MODEL_AUTH_REJECTED: '模型供应商拒绝鉴权或访问。请检查 Key 和模型权限。',
+  DSH_MODEL_RATE_LIMITED: '模型供应商拒绝请求（HTTP 429）。请检查限流和额度。',
+  DSH_MODEL_TIMEOUT: '等待模型供应商响应超时。',
+  DSH_MODEL_HTTP_ERROR: '模型供应商返回了 HTTP 错误。',
+  DSH_MODEL_CONNECTION_FAILED: '与模型供应商的连接失败或中断。',
+  DSH_MODEL_STREAM_INVALID: '模型供应商未返回预期的流式响应。',
+  DSH_MODEL_STREAM_LIMIT: '模型输出超过平台的流式响应上限。',
+  DSH_MODEL_REQUEST_INVALID: '角色提交的模型请求不符合平台协议。',
+  DSH_MODEL_REQUEST_TOO_LARGE: '模型请求体超过 QA 网关上限（HTTP 413）。',
+  DSH_OUTPUT_BUDGET_INVALID: 'DSH 输出预算配置无效，请检查服务端配置。',
+  DSH_MODEL_REQUEST_LIMIT: '角色的模型请求超出平台限制。',
+  PROPOSAL_NOT_CLEARED: '没有获得复核支持的提案。',
+  PROPOSAL_EXPIRED: '提案在会议结束前已过期。',
+};
+
+type Failure = { stage: string; code: string; diagnostic?: TurnDiagnostic };
+
+const turnEnds: Record<string, string> = {
+  aborted: '回合被取消', blocked: '回合被运行时阻止', error: '运行时报告错误',
+  'max-tokens': '达到模型输出上限', interrupted: '运行时标记回合中断', forked: '回合随会话分支结束',
+};
+
+const turnErrors: Record<string, string> = {
+  AUTH: '鉴权失败', CONTENT_REFUSED: '模型拒绝处理内容', CONTEXT_WINDOW_EXCEEDED: '超出模型上下文窗口',
+  EMPTY_RESPONSE: '模型返回空响应', INVALID_REQUEST: '模型请求无效', INVALID_RESPONSE: '模型响应无效',
+  MALFORMED_RESPONSE: '模型响应格式异常', MODEL_UNSUPPORTED: '当前模型不受支持', QUOTA: '模型额度不足',
+  ACCOUNT_QUOTA: '账户额度不足', RATE_LIMIT: '请求被限流', SERVER: '模型服务异常', STREAM_CLOSED: '响应流提前关闭',
+  TIMEOUT: '模型调用超时', TOOL_ACTIVATION_FAILED: '工具启用失败', TRANSPORT: '模型请求传输失败', UNKNOWN: '原因未分类',
+};
+
+const cancelReasons: Record<string, string> = {
+  user: '会话收到取消请求', parent: '上级任务取消', hook: '运行钩子取消', disposed: '会话被释放', legacy: '未记录取消来源',
+};
+
+function describeTurn({ end_kind, error_code, cancel_kind }: TurnDiagnostic) {
+  const end = Object.hasOwn(turnEnds, end_kind) ? turnEnds[end_kind] : '结束类型未分类';
+  const causes = [error_code && Object.hasOwn(turnErrors, error_code) && turnErrors[error_code],
+    cancel_kind && Object.hasOwn(cancelReasons, cancel_kind) && cancelReasons[cancel_kind]].filter(Boolean);
+  return [end, ...causes].join(' · ');
+}
+
+function roleFailure(role: Role, code: string, reassessment = false, diagnostic?: TurnDiagnostic): Failure {
+  return { stage: role === 'reviewer' ? `${roleNames[role]} · ${reassessment ? '复评' : '初判'}` : roleNames[role], code, diagnostic };
+}
+
+function describeModelBudget({ requested_max_tokens, output_tokens, reasoning_tokens }: NonNullable<TurnDiagnostic['model_request']>) {
+  const tokens = (value: number) => value.toLocaleString('zh-CN');
+  return [`请求预算 ${tokens(requested_max_tokens)}`,
+    output_tokens !== undefined ? `实际输出 ${tokens(output_tokens)}` : '实际用量未返回',
+    reasoning_tokens !== undefined ? `其中推理 ${tokens(reasoning_tokens)}` : null].filter(Boolean).join(' · ') + ' tokens';
+}
+
+function FailureNotice({ failures }: { failures: Failure[] }) {
+  return <ul className="grid w-full gap-1 p-0" aria-label="运行错误">
+    {failures.map(({ stage, code, diagnostic }) => {
+      const { end_kind, stage: budgetStage, prompt_chars, limit_chars } = diagnostic ?? {};
+      const preflight = end_kind === 'preflight' && budgetStage && prompt_chars !== undefined && limit_chars !== undefined
+        ? describePromptBudget({ stage: budgetStage, prompt_chars, limit_chars }) : null;
+      return <li key={stage} className="flex items-baseline gap-1.5 [overflow-wrap:anywhere]">
+        <ErrorOutlineRounded className="!size-3.5 shrink-0 self-start text-danger" aria-hidden="true" />
+        <span>{preflight ?? <><strong>{stage}失败：</strong>{diagnostic && code === 'DSH_TURN_FAILED' ? describeTurn(diagnostic) :
+          Object.hasOwn(reasons, code) ? reasons[code] : '运行未完成，未记录更具体的原因。'}</>}
+          <code className="qa-muted ml-1.5 text-xs">{code}</code>
+          {diagnostic && end_kind !== 'preflight' && code !== 'DSH_TURN_FAILED' && <span className="qa-muted block">DSH：{describeTurn(diagnostic)}</span>}
+          {diagnostic?.model_request && <span className="qa-muted block">{describeModelBudget(diagnostic.model_request)}</span>}</span>
+      </li>;
+    })}
+  </ul>;
+}
+
+const modelStops: Record<string, string> = { stop: '正常结束', tool_call: '转交工具执行', max_tokens: '达到输出上限',
+  filtered: '供应商中止内容', other: '其他停止原因' };
+const tokenCount = (value: number) => `${value.toLocaleString('zh-CN')} tokens`;
+
+function Event({ event }: { event: ConversationEvent }) {
+  const displayTime = useDisplayTime();
+  const time = <time className="qa-muted text-xs tabular-nums" dateTime={event.at}>{displayTime(event.at, 'clock')}</time>;
+  if (event.kind === 'message' || event.kind === 'user_message') {
+    const own = event.kind === 'user_message';
+    return <li className={`nw-message flex max-w-full flex-col items-start gap-1 sm:max-w-[86%] ${own ? 'self-end' : 'self-start'}`}>
+      <div data-nw-ui className={`nw-message-content w-full rounded-lg ${own ? 'is-self' : ''}`}>
+        <div className="flex flex-wrap items-center gap-x-3 px-3 pt-2 text-xs">
+          <span className="font-bold text-[var(--ink)]">{own ? '你' : roleNames[event.role]}</span>
+          {own && event.data.status !== 'answered' && <span className={event.data.status === 'failed' ? 'text-danger' : 'qa-muted'}>
+            {event.data.status === 'queued' ? '等待角色回复' : event.data.status === 'accepted' ? '已提交' : '未收到回复'}
+          </span>}
+          <span className="ml-auto">{time}</span>
+        </div>
+        <ConversationReply text={event.data.text} role={own ? undefined : event.role} />
+      </div>
+    </li>;
+  }
+  const toolStyle = 'inline-flex max-w-full flex-wrap items-center gap-x-1.5 rounded-md border border-[var(--line-soft)] bg-[var(--mauve-3)] px-2 py-1 text-xs';
+  if (event.kind === 'model_request') {
+    const { index, elapsed_ms, requested_max_tokens, input_tokens, output_tokens, reasoning_tokens, stop_reason, outcome,
+      request_bytes, request_limit_bytes, request_bytes_incomplete } = event.data;
+    const stop = outcome === 'forwarded' ? modelStops[stop_reason ?? ''] ?? '未返回停止原因' : reasons[outcome] ?? '请求中断';
+    return <li><details className="group">
+      <summary className={`${toolStyle} cursor-pointer select-none [&::-webkit-details-marker]:hidden`}>
+        <span>模型请求 #{index} · {stop} · {(elapsed_ms / 1000).toFixed(2)} 秒</span>{time}
+        <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
+      </summary>
+      <div className="qa-muted mt-1 grid gap-1 px-2 text-xs [overflow-wrap:anywhere]">
+        {request_bytes !== undefined && <div>请求体：{request_bytes_incomplete ? '至少 ' : ''}{request_bytes.toLocaleString()} 字节
+          {request_limit_bytes !== undefined && ` · 上限 ${request_limit_bytes.toLocaleString()} 字节`}</div>}
+        {requested_max_tokens !== undefined && <>
+          <div>请求输出预算：{tokenCount(requested_max_tokens)}</div>
+          <div>输入：{input_tokens === undefined ? '未返回' : tokenCount(input_tokens)}</div>
+          <div>实际输出：{output_tokens === undefined ? '未返回' : tokenCount(output_tokens)}</div>
+          <div>推理用量：{reasoning_tokens === undefined ? '未返回' : tokenCount(reasoning_tokens)}</div>
+        </>}
+      </div>
+    </details></li>;
+  }
+  if (event.kind === 'status' && event.data.status === 'failed' && event.data.reason) return <li>
+    <FailureNotice failures={[roleFailure(event.role, event.data.reason, event.data.initial_complete, event.data.diagnostic)]} />
+  </li>;
+  if (event.kind === 'status' && event.data.status === 'retrying') return <li><div className={toolStyle}>
+    <span>第 {event.data.attempt}/{event.data.max_attempts} 次尝试 · {Object.hasOwn(reasons, event.data.reason)
+      ? reasons[event.data.reason] : '上一次未完成，正在重试。'}</span>{time}
+  </div></li>;
+  if (event.kind === 'tool_call') return <li><div className={toolStyle}>
+    <TerminalRounded className="!size-4 text-[var(--plum-11)]" aria-hidden="true" />
+    <span className="font-mono [overflow-wrap:anywhere]">调用工具 · {event.data.name}</span>{time}
+  </div></li>;
+  const suppliedFile = event.kind === 'tool_result' && !event.data.failed &&
+    /^<path>(?:[^<>\r\n]*\/)?(evidence|review)\.json<\/path>/.exec(event.data.text)?.[1];
+  if (suppliedFile) {
+    return <li><div className={toolStyle}>
+      <CheckCircleOutlineRounded className="!size-4 text-[var(--jade-11)]" aria-hidden="true" />
+      <span>{suppliedFile === 'review' ? '已读取评审材料' : '已读取本轮证据'}</span>{time}
+    </div></li>;
+  }
+  if (event.kind === 'tool_result') return <li><details className="group">
+    <summary className={`${toolStyle} cursor-pointer select-none [&::-webkit-details-marker]:hidden`}>
+      {event.data.failed ? <ErrorOutlineRounded className="!size-4 text-danger" aria-hidden="true" /> :
+        <CheckCircleOutlineRounded className="!size-4 text-[var(--jade-11)]" aria-hidden="true" />}
+      <span>{event.data.failed ? '工具执行失败' : '工具结果'}</span>{time}
+      <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
+    </summary>
+    {event.data.text && <pre className="mt-1 max-h-48 overflow-auto rounded-md bg-[var(--mauve-3)] px-3 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{event.data.text}</pre>}
+  </details></li>;
+  return null;
+}
+
+const chatLabels: Record<ChatState, string> = { waiting: '正式判断中 · 可留言', ready: '在线', busy: '等待回复', closed: '会话已关闭' };
+
+function loadRoleTimeline(key: string, signal: AbortSignal) {
+  const [group, role, work] = key.split('/');
+  return roleTimeline(group, role as Role, work || null, signal);
+}
+
+function mergeEvents(...pages: TimelineEvent[][]) {
+  return [...new Map(pages.flat().map(event => [event.id, event])).values()]
+    .sort((a, b) => a.id.length - b.id.length || a.id.localeCompare(b.id));
+}
+
+function RoleActivityIcon() {
+  return <Spinner size="sm" aria-hidden="true" className="shrink-0" classNames={{ wrapper: '!size-3' }} />;
+}
+
+function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, stageFailure, working }: {
+  groupId: string; work: string | null; role: Role; upcoming: boolean; active: boolean;
+  direct: boolean; onDirect: () => void; stageFailure?: Failure; working?: string;
+}) {
+  const displayTime = useDisplayTime();
+  const live = useResource(`${groupId}/${role}/${work ?? ''}`, loadRoleTimeline, active ? 2_000 : undefined);
+  const [older, setOlder] = useState<RoleTimeline>();
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const timeline = useRef<HTMLDivElement>(null);
+  const historyRequest = useRef<AbortController>();
+  const prependPosition = useRef<{ height: number; top: number }>();
+  const followNewest = useRef(true);
+  const readingPosition = useRef(0);
+  const reducedMotion = useReducedMotion();
+  const newest = live.data;
+  const events = older ? mergeEvents(older.events, newest?.events ?? []) : newest?.events ?? [];
+  const works = { ...older?.works, ...newest?.works };
+  const tail = newest?.events ?? [];
+  const last = tail.at(-1);
+  const statusEvent = tail.filter(event => event.work_id === last?.work_id && event.kind === 'status').at(-1);
+  const messages = events.filter(event => event.kind !== 'status' || event.data.status === 'retrying' ||
+    event.data.status === 'failed' && !!event.data.reason);
+  const latestId = messages.at(-1)?.id;
+  const firstId = messages[0]?.id;
+  const liveChat = newest?.live;
+  const canSendLive = liveChat && (liveChat.state === 'waiting' || liveChat.state === 'ready');
+  const available = canSendLive || direct && liveChat?.state !== 'busy';
+  const cursor = older ? older.older_before : newest?.older_before;
+
+  useEffect(() => () => historyRequest.current?.abort(), []);
+  // Keep events that roll off the latest page while the user is browsing older history.
+  useEffect(() => {
+    if (newest) setOlder(previous => previous && { ...previous, events: mergeEvents(previous.events, newest.events),
+      works: { ...previous.works, ...newest.works } });
+  }, [newest]);
+
+  useLayoutEffect(() => {
+    const log = timeline.current;
+    if (!active || !log) return;
+    if (prependPosition.current) {
+      const { height, top } = prependPosition.current;
+      readingPosition.current = top + log.scrollHeight - height;
+      prependPosition.current = undefined;
+    }
+    log.scrollTop = followNewest.current ? log.scrollHeight : readingPosition.current;
+  }, [active, firstId, latestId, older?.older_before]);
+
+  async function loadOlder() {
+    if (!cursor || loadingOlder) return;
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    setLoadingOlder(true);
+    setHistoryError('');
+    try {
+      const page = await roleTimeline(groupId, role, work, controller.signal, cursor);
+      if (controller.signal.aborted) return;
+      if (timeline.current) prependPosition.current = { height: timeline.current.scrollHeight, top: timeline.current.scrollTop };
+      followNewest.current = false;
+      setOlder(previous => ({ ...page, events: mergeEvents(page.events, previous?.events ?? [], newest?.events ?? []),
+        works: { ...page.works, ...previous?.works, ...newest?.works } }));
+    } catch (cause) {
+      if (!controller.signal.aborted) setHistoryError(cause instanceof Error ? cause.message : '历史消息加载失败');
+    } finally {
+      if (!controller.signal.aborted) setLoadingOlder(false);
+    }
+  }
+
+  async function send() {
+    if (!available || busy || !draft.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (canSendLive) await sendConversationMessage(groupId, liveChat.work_id, role, draft.trim());
+      else {
+        await sendRoleMessage(groupId, role, draft.trim(), work ?? undefined);
+        onDirect();
+      }
+      setDraft('');
+      followNewest.current = true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '发送失败');
+    } finally {
+      setBusy(false);
+      live.reload();
+    }
+  }
+
+  const lastStatus = statusEvent?.kind === 'status' ? statusEvent.data.status : null;
+  const lastWork = last && works[last.work_id];
+  const status = working ? `${working}${canSendLive ? ' · 可留言' : ''}` : liveChat ? chatLabels[liveChat.state] :
+    (stageFailure || lastStatus === 'failed') ? '运行失败' :
+    (['running', 'retrying'].includes(lastStatus ?? '') && (!lastWork || lastWork.status === 'ANALYZING')) ?
+      (lastStatus === 'retrying' ? '重试中' : '沙盒运行中') : lastWork?.status === 'QUEUED' ? '等待运行' :
+      direct ? '离线 · 可留言' : upcoming ? '等待研究事件' : '沙盒未启动';
+  return <section className="napcat-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg" aria-label={`${roleNames[role]}对话`}>
+    <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-[var(--line-soft)] px-3 py-1.5 text-xs">
+      <span className="font-semibold">{roleNames[role]}</span>
+      <div className="qa-muted inline-flex items-center gap-1.5" role="status">
+        {working && <RoleActivityIcon />}{status}
+      </div>
+    </div>
+    <motion.div ref={timeline} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4" tabIndex={0}
+      initial={false} animate={{ opacity: active || reducedMotion ? 1 : 0.7 }}
+      transition={{ duration: active && !reducedMotion ? 0.12 : 0, ease: 'easeOut' }}
+      aria-label={`${roleNames[role]}消息记录`} onScroll={event => {
+        if (!active) return;
+        const log = event.currentTarget;
+        readingPosition.current = log.scrollTop;
+        followNewest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      }}>
+      <QueryFeedback {...live} />
+      {cursor && <div className="mb-2 text-center"><Button data-nw-ui size="sm" variant="light" isLoading={loadingOlder} onPress={() => void loadOlder()}>
+        加载更早消息
+      </Button></div>}
+      {historyError && <p className="text-danger text-xs" role="alert">{historyError}</p>}
+      {messages.length ? <ol className="flex min-w-0 flex-col gap-2 p-0">
+        {messages.map((event, index) => <Fragment key={event.id}>
+          {!work && messages[index - 1]?.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
+            <Link className="qa-link" to={workPath(groupId, event.work_id, role)}>{workLabels[works[event.work_id]?.kind ?? 'meeting'] ?? '会话'}</Link>
+            <time dateTime={works[event.work_id]?.as_of ?? event.at}>{displayTime(works[event.work_id]?.as_of ?? event.at)}</time>
+          </li>}
+          <Event event={event} />
+        </Fragment>)}
+      </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}
+    </motion.div>
+    <div className="grid shrink-0 gap-1 border-t border-[var(--line-soft)] px-2 py-2 sm:px-3">
+      {error && <p className="text-danger" role="alert">{error}</p>}
+      <ChatInput label={`发给${roleNames[role]}`} text={draft} onTextChange={setDraft} onSend={() => void send()} disabled={!available} busy={busy} />
+    </div>
+  </section>;
+}
+
+export default function GroupConversations({ groupId, upcoming, direct }: { groupId: string; upcoming: boolean; direct: boolean }) {
+  const displayTime = useDisplayTime();
+  const [params, setParams] = useSearchParams();
+  const role = roles.find(item => item === params.get('role')) ?? 'researcher';
+  const work = params.get('work');
+  const { items, offline } = useActivities();
+  const room = useResource(`${groupId}?summary_only=true${work ? `&work=${encodeURIComponent(work)}` : ''}`, conversation, 2_000);
+  const setView = (nextRole: Role, id = work) => {
+    const next = new URLSearchParams({ role: nextRole });
+    if (id) next.set('work', id);
+    setParams(next);
+  };
+  const meeting = room.data?.meeting;
+  const roleActivity = new Map<Role, (typeof items)[number]>();
+  if (!offline) for (const item of items) {
+    if (item.kind === 'conversation' && item.role && item.group_id === groupId && (!work || item.target_id === work)) {
+      roleActivity.set(item.role, item);
+    }
+  }
+  const working = (member: Role) => {
+    const item = roleActivity.get(member);
+    if (item) return isActivityRunning(item.phase) ? activityPhaseLabel(item.phase) : undefined;
+    return !room.error && meeting?.status === 'ANALYZING' && meeting.stages?.[member]?.status === 'RUNNING' ? '运行中' : undefined;
+  };
+  const explanation = meeting?.reason || meeting?.result.reason;
+  const proposal = meeting?.result.proposal;
+  const failures = roles.flatMap(member => {
+    const stage = meeting?.stages?.[member];
+    const fallback = room.data?.events.filter(event => event.role === member && event.kind === 'status').at(-1);
+    const code = stage?.status === 'FAILED' ? stage.reason ?? 'DSH_TURN_FAILED' :
+      fallback?.kind === 'status' && fallback.data.status === 'failed' ? fallback.data.reason ?? 'DSH_TURN_FAILED' : null;
+    return code ? [{ member, ...roleFailure(member, code, stage?.initial_complete, stage?.diagnostic) }] : [];
+  });
+  const meetingFailure = meeting?.status === 'FAILED' && meeting.reason;
+  const interrupted = meeting?.status === 'FAILED' || meeting?.status === 'COMPLETED' && failures.length > 0;
+  return <div className="flex h-[calc(100cqh-8rem)] min-h-[24rem] min-w-0 flex-col gap-2">
+    {work && <div className="flex shrink-0 items-center gap-2">
+      <Button data-nw-ui size="sm" variant="light" onPress={() => setView(role, null)}>返回完整时间线</Button>
+    </div>}
+    <QueryFeedback {...room} />
+    {room.data && <section aria-label="会议摘要" aria-live="polite" className="napcat-surface grid shrink-0 gap-2 rounded-xl px-3 py-2.5 text-xs sm:px-4">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {!work && meeting && <span className="qa-muted">最近任务</span>}
+          <p className={`rounded-lg px-2.5 py-1 font-semibold ${interrupted
+            ? 'bg-[var(--red-3)] text-[var(--red-11)]' : 'bg-[var(--plum-3)] text-[var(--plum-12)]'}`}>
+            {meeting ? `${workLabels[meeting.kind ?? 'meeting'] ?? '会话'} · ${interrupted ? '未完成' : meetingStatus[meeting.status] ?? meeting.status}` :
+              room.data.meeting_id ? '最近一场沙盒会话' : upcoming ? '等待研究事件' : '还没有研究记录。'}
+          </p>
+          {meeting?.result.verdict && !interrupted && <p className="font-medium">{verdicts[meeting.result.verdict] ?? meeting.result.verdict}</p>}
+          {meeting && <div className="qa-muted inline-flex flex-wrap items-baseline gap-x-1.5">
+            <span>时间</span><time className="tabular-nums" dateTime={meeting.as_of}>{displayTime(meeting.as_of)}</time>
+          </div>}
+        </div>
+        {meetingFailure && !failures.some(item => item.code === meetingFailure) && <FailureNotice failures={[{ stage: '会议运行', code: meetingFailure }]} />}
+        {failures.length > 0 && <FailureNotice failures={failures} />}
+        {meeting?.kind === 'bootstrap' && interrupted && <p className="qa-muted">本轮监控条件未生效。</p>}
+        {!interrupted && explanation && <p className="qa-muted max-h-24 w-full overflow-auto [overflow-wrap:anywhere]">{reasons[explanation] ?? explanation}</p>}
+        {proposal && (proposal.kind === 'document' ? <Link className="qa-link" to={workspacePath(groupId, proposal.artifact)}>{proposal.artifact.title}</Link> :
+          <p className="qa-muted w-full [overflow-wrap:anywhere]">{proposal.action === 'BUY' ? '买入' : '卖出'} {proposal.symbol} · {proposal.rationale}（只留档，未下单）</p>)}
+        {meeting?.result.review_id && <Link className="qa-link" to={workPath(groupId, meeting.result.review_id, 'reviewer')}>查看关联评审</Link>}
+        {meeting?.parent_id && <Link className="qa-link" to={workPath(groupId, meeting.parent_id)}>查看关联研究</Link>}
+      </section>}
+      <Tabs aria-label="角色会话" selectedKey={role} onSelectionChange={key => setView(key as Role)}
+        disableAnimation destroyInactiveTabPanel={false} fullWidth
+        classNames={{ base: 'shrink-0', tabList: 'bg-[var(--plum-3)]',
+          tab: 'min-w-0 px-1 data-[selected=true]:bg-[var(--plum-5)] sm:px-3',
+          tabContent: 'text-xs !text-[var(--mauve-11)] group-data-[selected=true]:!text-[var(--plum-12)] sm:text-sm',
+          panel: 'flex min-h-0 min-w-0 flex-1 flex-col p-0 pt-0 data-[inert=true]:hidden' }}>
+        {roles.map(member => {
+          const phase = working(member);
+          return <Tab key={member} title={<div className="relative inline-flex items-center whitespace-nowrap px-3.5" title={phase}>
+            {phase && <div className="absolute start-0 inline-flex"><RoleActivityIcon /></div>}
+            {roleNames[member]}
+          </div>}>
+            <RoleWindow key={`${member}/${work ?? ''}`} role={member} groupId={groupId} work={work}
+              active={member === role} upcoming={upcoming} direct={direct} working={phase}
+              stageFailure={work ? failures.find(item => item.member === member) : undefined}
+              onDirect={() => { if (work) setView(member, null); }} />
+          </Tab>;
+        })}
+      </Tabs>
+  </div>;
+}

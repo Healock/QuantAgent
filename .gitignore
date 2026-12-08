@@ -33,9 +33,9 @@ ENV/
 key.txt
 
 # Frontend Node Modules
-frontend/node_modules/
-frontend/dist/
-frontend/.npm/
+frontend-legacy/node_modules/
+frontend-legacy/dist/
+frontend-legacy/.npm/
 
 # Docs Node Modules
 docs/node_modules/

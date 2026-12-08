@@ -51,3 +51,16 @@ def test_admin_token_protects_api_writes_when_configured(monkeypatch):
 
     assert rejected.status_code == 401
     assert accepted.status_code != 401
+
+
+async def test_legacy_bridge_can_stay_off_during_cutover(monkeypatch):
+    from quantagent.core.result_bridge import ResultBridge
+
+    async def unexpected_drain():
+        pytest.fail("Disabled result bridge must not drain legacy queues")
+
+    bridge = ResultBridge()
+    monkeypatch.setenv("QUANTAGENT_RESULT_BRIDGE_ENABLED", "false")
+    monkeypatch.setattr(bridge, "_drain_once", unexpected_drain)
+
+    await bridge.run()

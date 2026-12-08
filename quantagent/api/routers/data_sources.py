@@ -1,19 +1,27 @@
 from __future__ import annotations
 
 import uuid
+from uuid import UUID
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException
+from ccxt import exchanges
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
+from tortoise.exceptions import IntegrityError
 
 from quantagent.models.market_data_source import MarketDataSource, MarketDataSourceProvider
 from quantagent.services.data_sources import (
     ensure_builtin_data_sources,
+    resolve_data_source,
     serialize_data_source,
     set_default_data_source,
+    source_to_market_config,
 )
 from quantagent.services.market_data import ensure_mock_candles, fetch_public_candles
-from quantagent.services.mock_market import MOCK_PROVIDER, normalize_mock_scenario, normalize_mock_seed
+from quantagent.services.mock_market import (
+    MOCK_PROVIDER, normalize_mock_scenario, normalize_mock_seed, serialize_mock_scenarios,
+)
+from quantagent.services.research_markets import MarketCatalogUnavailable, market_catalog
 
 router = APIRouter()
 
@@ -45,7 +53,10 @@ def _apply_payload(source: MarketDataSource, payload: DataSourcePayload) -> None
         source.mock_scenario = normalize_mock_scenario(payload.mock_scenario)
         source.seed = normalize_mock_seed(payload.seed)
     else:
-        source.exchange = str(payload.exchange or "okx").strip().lower()
+        exchange = str(payload.exchange or "okx").strip().lower()
+        if exchange not in exchanges:
+            raise HTTPException(422, "不支持该 CCXT 交易所。")
+        source.exchange = exchange
         source.mock_scenario = None
         source.seed = None
 
@@ -58,12 +69,38 @@ async def list_data_sources():
     return {"status": "success", "data": [await serialize_data_source(row) for row in rows]}
 
 
+@router.get("/options")
+async def data_source_options():
+    return {"status": "success", "data": {"exchanges": sorted(exchanges), "mock_scenarios": serialize_mock_scenarios()}}
+
+
+@router.get("/{source_id}/markets")
+async def list_source_markets(source_id: UUID, q: str = Query("", max_length=40)):
+    source = await resolve_data_source(source_id)
+    if not source:
+        raise HTTPException(404, "所选行情源不存在或已停用。")
+    try:
+        catalog = await market_catalog(source_to_market_config(source))
+    except MarketCatalogUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+    return {"status": "success", "data": catalog.search(q)}
+
+
+async def _save_source(source):
+    try:
+        await source.save()
+    except IntegrityError:
+        if await MarketDataSource.filter(name=source.name).exclude(id=source.id).exists():
+            raise HTTPException(409, "已有同名行情源。") from None
+        raise
+
+
 @router.post("")
 @router.post("/")
 async def create_data_source(payload: DataSourcePayload):
     source = MarketDataSource(id=uuid.uuid4(), is_default=False)
     _apply_payload(source, payload)
-    await source.save()
+    await _save_source(source)
     return {"status": "success", "data": await serialize_data_source(source)}
 
 
@@ -73,7 +110,7 @@ async def update_data_source(source_id: str, payload: DataSourcePayload):
     if not source:
         raise HTTPException(status_code=404, detail="Data source not found.")
     _apply_payload(source, payload)
-    await source.save()
+    await _save_source(source)
     return {"status": "success", "data": await serialize_data_source(source)}
 
 

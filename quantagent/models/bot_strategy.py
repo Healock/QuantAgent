@@ -14,6 +14,7 @@ class StrategyStatus(str, Enum):
 
 
 class BacktestStatus(str, Enum):
+    COMPLETED = "COMPLETED"
     PASSED = "PASSED"
     FAILED = "FAILED"
     INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
@@ -29,6 +30,7 @@ class BotStrategy(models.Model):
         on_delete=fields.SET_NULL,
     )
     name = fields.CharField(max_length=120)
+    owner_group_id = fields.UUIDField(null=True, db_index=True)
     status = fields.CharEnumField(StrategyStatus, default=StrategyStatus.DRAFT)
     is_active = fields.BooleanField(default=False)
     source = fields.CharField(max_length=50, default="template_generator")

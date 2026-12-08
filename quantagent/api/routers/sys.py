@@ -1,3 +1,4 @@
+import asyncio
 import os
 import uuid
 from shutil import which
@@ -5,8 +6,12 @@ from shutil import which
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from quantagent import __version__
+from quantagent.services.agent_activity import snapshot as activity_snapshot
+from quantagent.api.routers.auth import same_origin
 from quantagent.api.routers.config import _set_env_value
 from quantagent.core.logger import log_manager
+from quantagent.core.token_auth import COOKIE
 from quantagent.models.live_execution import ExecutionAuditEvent, ExecutionEnvironment
 from quantagent.models.market_candle import MarketCandle
 from quantagent.services.model_runtime import gemini_api_key
@@ -20,9 +25,24 @@ class EmergencyStopPayload(BaseModel):
     reason: str = "Operator request"
 
 
+@router.get("/version")
+async def get_version():
+    return {"status": "success", "data": {"version": __version__}}
+
+
+@router.get("/activities")
+async def get_activities():
+    return {"status": "success", "data": activity_snapshot()}
+
+
 @router.get("/logs")
 async def get_logs(limit: int = Query(default=200, ge=1, le=500)):
     return {"status": "success", "data": log_manager.history(limit)}
+
+
+@router.get("/logs/live")
+async def get_live_logs(after: str | None = Query(default=None, pattern=r"^[0-9a-f]{32}$")):
+    return {"status": "success", "data": log_manager.live_batch(after)}
 
 
 @router.get("/market-data")
@@ -90,9 +110,23 @@ async def update_emergency_stop(payload: EmergencyStopPayload):
 
 @router.websocket("/ws/logs")
 async def websocket_logs(websocket: WebSocket):
-    await log_manager.connect(websocket)
+    store = websocket.app.state.token_store
+    session = websocket.cookies.get(COOKIE, "")
+    def authorized():
+        return store is None or store.valid(session)
+
+    if store and (not authorized() or not same_origin(websocket)):
+        await websocket.close(code=1008)
+        return
+    await log_manager.connect(websocket, authorized)
     try:
-        while True:
-            await websocket.receive_text()  # 保持心跳
+        while authorized():
+            try:
+                await asyncio.wait_for(websocket.receive_text(), timeout=1 if store else None)
+            except TimeoutError:
+                pass
+        await websocket.close(code=1008)
     except WebSocketDisconnect:
+        pass
+    finally:
         log_manager.disconnect(websocket)

@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5"
+  },
+  "name": "quantagent-dsh-runtime",
+  "private": true
+}

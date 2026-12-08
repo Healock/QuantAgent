@@ -301,21 +301,38 @@ async def test_provider(provider_id: str):
         raise HTTPException(status_code=400, detail="Provider has no API key")
     base_url = provider.base_url.rstrip("/")
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            if provider.name in {"google", "gemini"} or "generativelanguage.googleapis.com" in base_url:
-                response = await client.get(f"{base_url}/models", params={"key": api_key})
-                response.raise_for_status()
-                data = response.json()
-                models = [str(item.get("name", "")).replace("models/", "") for item in data.get("models", []) if item.get("name")]
-            else:
-                response = await client.get(f"{base_url}/models", headers={"Authorization": f"Bearer {api_key}"})
-                response.raise_for_status()
-                data = response.json()
-                rows = data.get("data", data.get("models", [])) if isinstance(data, dict) else []
-                models = [str(item.get("id") or item.get("name")) for item in rows if isinstance(item, dict) and (item.get("id") or item.get("name"))]
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Provider test failed: {exc}") from exc
-    provider.last_models = sorted(set(models))
+        endpoint = httpx.URL(base_url)
+    except httpx.InvalidURL:
+        raise HTTPException(status_code=400, detail="Invalid provider API URL") from None
+    if endpoint.scheme not in {"http", "https"} or not endpoint.host or endpoint.userinfo or endpoint.query or endpoint.fragment:
+        raise HTTPException(status_code=400, detail="Invalid provider API URL")
+
+    google_native = endpoint.host == "generativelanguage.googleapis.com" and not endpoint.path.endswith("/openai")
+    if google_native:
+        headers = {"x-goog-api-key": api_key}
+    elif endpoint.host == "api.anthropic.com":
+        headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
+    else:
+        headers = {"Authorization": f"Bearer {api_key}"}
+
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+            response = await client.get(f"{base_url}/models", headers=headers)
+            response.raise_for_status()
+            data = response.json()
+        rows = data.get("data", data.get("models")) if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise ValueError("Invalid model list")
+        models = set()
+        for item in rows:
+            name = (item.get("id") or item.get("name")) if isinstance(item, dict) else None
+            if isinstance(name, str) and name and api_key not in name:
+                models.add(name.removeprefix("models/") if google_native else name)
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"Provider responded with HTTP {exc.response.status_code}") from None
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(status_code=502, detail="Provider model request failed or returned an invalid list") from None
+    provider.last_models = sorted(models)
     await provider.save()
     return {"status": "success", "data": {"models": provider.last_models, "count": len(provider.last_models)}}
 

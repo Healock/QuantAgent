@@ -1,7 +1,9 @@
 """Bounded public reply previews for active DSH model requests."""
 from __future__ import annotations
 
+import asyncio
 import itertools
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -131,3 +133,17 @@ def live_reply(group_id, role, work_id):
     return {"id": str(reply.id), "work_id": str(scope[1]), "at": reply.at.isoformat(),
             "text": reply.visible_text(secret), "thinking": bool(reply.reasoning and not reply.text and not reply.done),
             "reasoning": reply.visible_reasoning(secret)}, reply.at
+
+
+async def stream_reply(group_id, role, work_id):
+    """Send changed previews only. Reconnect periodically to recheck the session."""
+    previous = object()
+    for tick in range(600):
+        current = live_reply(group_id, role, work_id)
+        snapshot = current[0] if current else None
+        if snapshot != previous:
+            previous = snapshot
+            yield f"data: {json.dumps(snapshot, ensure_ascii=False)}\n\n"
+        elif tick % 100 == 0:
+            yield ": keepalive\n\n"
+        await asyncio.sleep(0.1)

@@ -48,6 +48,10 @@ export function roleTimeline(group: string, role: Role, work: string | null, sig
   if (before) query.set('before', before);
   return getData<RoleTimeline>(`${base}/${encodeURIComponent(group)}/timeline/${role}${query.size ? '?' + query : ''}`, signal);
 }
+export function openRoleReply(group: string, role: Role, work: string | null) {
+  const query = work ? `?work=${encodeURIComponent(work)}` : '';
+  return new EventSource(`${base}/${encodeURIComponent(group)}/timeline/${role}/live${query}`);
+}
 export type PromptBudget = { stage: string; prompt_chars: number; limit_chars: number };
 export function describePromptBudget({ stage, prompt_chars, limit_chars }: PromptBudget) {
   const stages: Record<string, string> = { blind_review: '盲评初判', reassessment: '揭盲复评', judge: '终审', researcher: '研究', reviewer: '复核' };

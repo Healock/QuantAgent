@@ -97,3 +97,25 @@ async def test_broker_exposes_small_chunks_while_upstream_is_still_open():
                     assert live_reply(scope[0], scope[2], scope[1]) is None
     finally:
         clear_reply(scope)
+
+
+async def test_preview_stream_updates_and_clears_without_a_timeline_read():
+    import asyncio
+
+    from quantagent.services.dsh_live_reply import stream_reply
+
+    scope = uuid4(), uuid4(), Role.RESEARCHER
+    stream = stream_reply(scope[0], scope[2], scope[1])
+    try:
+        assert await anext(stream) == "data: null\n\n"
+        reply = start_reply(scope, "fixture-secret")
+        for text, expected in [("first", "first"), (" second", "first second")]:
+            reply.feed("openai", {"choices": [{"delta": {"reasoning_content": text}}]})
+            frame = json.loads((await asyncio.wait_for(anext(stream), 0.5))[6:])
+            assert frame["id"] == str(reply.id)
+            assert frame["reasoning"] == expected
+        clear_reply(scope)
+        assert await asyncio.wait_for(anext(stream), 0.5) == "data: null\n\n"
+    finally:
+        clear_reply(scope)
+        await stream.aclose()

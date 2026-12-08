@@ -269,6 +269,8 @@ def exercise(url):
                 return route.fulfill(json={"status": "success", "data": {"items": [{"id": 1, "document_id": "note-1",
                     "work_id": "test-meeting", "revision": 1, "kind": "note", "title": "跨角色共享笔记", "author": "researcher",
                     "created_at": "2026-12-05T00:00:04Z", "provenance": {}}]}})
+            if request.method == "GET" and "/api/agent-groups/group-1/timeline/" in path and path.endswith("/live"):
+                return route.fulfill(status=204)
             if request.method == "GET" and "/api/agent-groups/group-1/timeline/" in path:
                 role = path.rsplit("/", 1)[1]
                 params = parse_qs(urlsplit(request.url).query)
@@ -955,7 +957,7 @@ def exercise(url):
         expect(beta.get_by_role("region", name="研究证据").get_by_text("截点之后")).to_be_visible()
         assert beta.evaluate("document.documentElement.scrollWidth === window.innerWidth")
         beta.close()
-        exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows, conversation_previews)
+        exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows)
         exercise_model_settings(browser, url, fixture, errors)
         exercise_system_logs(browser, url, fixture, errors)
         exercise_login(browser, url, errors)
@@ -964,7 +966,7 @@ def exercise(url):
         browser.close()
 
 
-def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows, conversation_previews):
+def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows):
     def message(index, role="researcher"):
         return {"id": str(index), "role": role, "at": "2026-12-05T00:00:05Z", "kind": "message",
                 "data": {"text": f"淡入测试 {index}"}}
@@ -976,6 +978,13 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
         page.route("**/*", fixture)
         page.add_init_script("""(() => {
             window.arrivals = {};
+            window.replyStreams = {};
+            window.EventSource = class {
+                constructor(url) { window.replyStreams[url] = this; this.url = url; }
+                close() { delete window.replyStreams[this.url]; }
+            };
+            window.publishReply = payload => window.replyStreams['/api/agent-groups/group-1/timeline/researcher/live']
+                .onmessage({data: JSON.stringify(payload)});
             const item = 'div[aria-label$="消息记录"] > ol > li.nw-message, .nw-message details > summary, ul[aria-label="工具执行"] > li, ul[aria-label="工具执行"] > li > div:last-child';
             new MutationObserver(records => {
                 for (const record of records) {
@@ -1030,31 +1039,49 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             tools.filter(has_text="qa_market").get_by_text("工具执行失败", exact=True).click()
             expect(card.get_by_text("行情工具的错误详情", exact=True)).to_be_visible()
             draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:06Z", "text": "", "thinking": True, "reasoning": "先检查波动"}
-            conversation_previews["researcher"] = draft
+            page.evaluate("draft => window.publishReply(draft)", draft)
             preview = log.get_by_label("实时回复")
             expect(preview.get_by_text("思考中", exact=True)).to_be_visible()
             thought = preview.get_by_label("思考过程")
             expect(thought).to_contain_text("先检查波动")
-            draft["reasoning"] += "，再核对成交量。"
-            expect(thought).to_contain_text("先检查波动，再核对成交量。")
-            draft.update(text="我先核对行情", thinking=False)
-            expect(preview.get_by_text("我先核对行情", exact=True)).to_be_visible()
+            draft["reasoning"] += "，再核对成交量和价格，并确认使用的是已经收盘的数据。"
+            page.evaluate("""draft => {
+                window.replyFrames = [];
+                const thought = document.querySelector('[aria-label="实时回复"] [aria-label="思考过程"]');
+                const sample = () => {
+                    window.replyFrames.push([thought.textContent, [...thought.querySelectorAll('span')]
+                        .some(el => Number(getComputedStyle(el).opacity) < .9)]);
+                    if (!thought.textContent.endsWith(draft.reasoning)) requestAnimationFrame(sample);
+                };
+                requestAnimationFrame(sample);
+                window.publishReply(draft);
+            }""", draft)
+            expect(thought).to_contain_text(draft["reasoning"])
+            assert page.evaluate("""full => window.replyFrames.some(([text, fading]) =>
+                fading && text.includes('再核对') && !text.endsWith(full))""", draft["reasoning"])
+            draft.update(text="我先核对 **行情**", thinking=False)
+            page.evaluate("draft => window.publishReply(draft)", draft)
+            expect(preview.locator("strong").get_by_text("行情", exact=True)).to_be_visible()
             draft["text"] += "，然后复查新闻。"
-            expect(preview.get_by_text("我先核对行情，然后复查新闻。", exact=True)).to_be_visible()
+            page.evaluate("draft => window.publishReply(draft)", draft)
+            expect(preview).to_contain_text("我先核对 行情，然后复查新闻。")
             conversation_rows.extend([
                 {**message(91), "kind": "model_request", "data": {"index": 8, "outcome": "forwarded",
                     "stop_reason": "stop", "elapsed_ms": 1250, "reasoning": draft["reasoning"]}},
-                {**message(92), "data": {"text": draft["text"]}},
+                {**message(92), "data": {"text": draft["text"] +
+                    "\n\n| 指标 | 值 |\n| --- | --- |\n| 波动 | `2%` |\n\n- 检查成交量"}},
             ])
-            conversation_previews.clear()
+            page.evaluate("window.publishReply(null)")
             expect(preview).to_have_count(0)
-            expect(log.get_by_text(draft["text"], exact=True)).to_have_count(1)
+            expect(log.get_by_role("cell", name="2%")).to_be_visible()
+            expect(log.get_by_role("listitem").filter(has_text="检查成交量").last).to_be_visible()
             log.get_by_text("模型请求 #8", exact=False).click()
             expect(log.get_by_label("思考过程")).to_contain_text(draft["reasoning"])
             conversation_rows.append(message(85, "reviewer"))
             page.get_by_role("tab", name="独立复核员", exact=True).click()
             expect(page.get_by_text("淡入测试 85", exact=True)).to_be_visible()
             assert page.evaluate("window.arrivals['淡入测试 85']?.every(value => value === 1)")
+            page.wait_for_function("!Object.keys(window.replyStreams).some(url => url.endsWith('/researcher/live'))")
         else:
             expect(log.get_by_text("淡入测试 86", exact=True)).to_be_visible()
             assert page.evaluate("window.arrivals['淡入测试 86']?.every(value => value === 1)")

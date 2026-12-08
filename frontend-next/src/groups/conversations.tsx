@@ -1,5 +1,5 @@
 import { useDisplayTime } from '../system/display-time';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import { Spinner } from '@heroui/spinner';
@@ -15,7 +15,7 @@ import { useResource } from '../useResource';
 import { QueryFeedback } from '../workspace';
 import { ConversationReply } from './conversation-reply';
 import { conversationRows, type Execution, type ToolExecution } from './conversation-execution';
-import { conversation, describePromptBudget, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type LiveReply, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
+import { conversation, describePromptBudget, openRoleReply, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type LiveReply, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
 
 const meetingStatus: Record<string, string> = { QUEUED: '等待运行', ANALYZING: '运行中', COMPLETED: '已完成', FAILED: '未完成' };
 const verdicts: Record<string, string> = { OBSERVED: '已记录观察', REVIEW_REQUESTED: '已发起评审', SUBMIT: '已记录提案', DEFER: '暂不提交', REJECT: '不提交' };
@@ -56,7 +56,7 @@ const reasons: Record<string, string> = {
   DSH_MODEL_REQUEST_INVALID: '角色提交的模型请求不符合平台协议。',
   DSH_MODEL_REQUEST_TOO_LARGE: '模型请求体超过 QA 网关上限（HTTP 413）。',
   DSH_OUTPUT_BUDGET_INVALID: 'DSH 输出预算配置无效，请检查服务端配置。',
-  DSH_MODEL_REQUEST_LIMIT: '角色的模型请求超出平台限制。',
+  DSH_MODEL_REQUEST_LIMIT: '角色已达到 QA 网关的模型请求次数上限。',
   PROPOSAL_NOT_CLEARED: '没有获得复核支持的提案。',
   PROPOSAL_EXPIRED: '提案在会议结束前已过期。',
 };
@@ -146,7 +146,7 @@ function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay
           </span>}
           <span className="ml-auto">{time}</span>
         </div>
-        <ConversationReply text={event.data.text} role={own ? undefined : event.role} />
+        <ConversationReply text={event.data.text} role={own ? undefined : event.role} own={own} />
       </div>
     </motion.li>;
   }
@@ -240,13 +240,36 @@ function ExecutionRow({ execution, arrival }: { execution: Execution; arrival: A
   </li>;
 }
 
-function ReasoningText({ text }: { text: string }) {
+function AnimatedReasoning({ text, onAdvance }: { text: string; onAdvance: () => void }) {
+  const reducedMotion = useReducedMotion();
+  const [cursor, setCursor] = useState(0);
+  const [fragments, setFragments] = useState<{ start: number; text: string }[]>([]);
+  useEffect(() => {
+    if (reducedMotion || cursor >= text.length) return;
+    const timer = window.setTimeout(() => {
+      // Drain a large upstream batch in a few frames while keeping the newest fragments independent.
+      let end = Math.min(text.length, cursor + Math.max(3, Math.ceil((text.length - cursor) / 4)));
+      if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end++;
+      setFragments(previous => [...previous.slice(-3), { start: cursor, text: text.slice(cursor, end) }]);
+      setCursor(end);
+    }, 55);
+    return () => window.clearTimeout(timer);
+  }, [text, cursor, reducedMotion]);
+  useLayoutEffect(onAdvance, [cursor, reducedMotion, text, onAdvance]);
+  if (reducedMotion || cursor > text.length) return <>{text}</>;
+  return <>{text.slice(0, fragments[0]?.start ?? 0)}{fragments.map(part => <motion.span key={part.start}
+    initial={{ opacity: 0.15 }} animate={{ opacity: 1 }} transition={{ duration: 0.16, ease: 'easeOut' }}>
+    {part.text}
+  </motion.span>)}</>;
+}
+
+function ReasoningText({ text, onAdvance }: { text: string; onAdvance?: () => void }) {
   return <section className="qa-muted whitespace-pre-wrap border-s-2 border-[var(--line-soft)] ps-2 text-xs [overflow-wrap:anywhere]" aria-label="思考过程">
-    <div className="mb-1 font-semibold">思考过程</div>{text}
+    <div className="mb-1 font-semibold">思考过程</div>{onAdvance ? <AnimatedReasoning text={text} onAdvance={onAdvance} /> : text}
   </section>;
 }
 
-function ReplyPreview({ preview, role }: { preview: LiveReply; role: Role }) {
+function ReplyPreview({ preview, role, onAdvance }: { preview: LiveReply; role: Role; onAdvance: () => void }) {
   return <li className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
     <div data-nw-ui className="nw-message-content rounded-lg" aria-label="实时回复">
       <div className="flex flex-wrap items-center gap-x-2 px-3 pt-2 text-xs">
@@ -256,7 +279,7 @@ function ReplyPreview({ preview, role }: { preview: LiveReply; role: Role }) {
         </span>
         <ExecutionTime at={preview.at} />
       </div>
-      {preview.reasoning && <div className="px-3 py-2"><ReasoningText text={preview.reasoning} /></div>}
+      {preview.reasoning && <div className="px-3 py-2"><ReasoningText text={preview.reasoning} onAdvance={onAdvance} /></div>}
       {preview.text ? <ConversationReply text={preview.text} /> : !preview.reasoning && <div className="h-2" />}
     </div>
   </li>;
@@ -301,7 +324,27 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const readingPosition = useRef(0);
   const reducedMotion = useReducedMotion();
   const newest = live.data;
-  const preview = newest?.preview;
+  const [streamPreview, setStreamPreview] = useState<LiveReply | null>();
+  const refreshTimeline = useRef(live.reload);
+  useLayoutEffect(() => { refreshTimeline.current = live.reload; }, [live.reload]);
+  useEffect(() => {
+    if (!active) return;
+    const stream = openRoleReply(groupId, role, work);
+    let previous: LiveReply | null = null;
+    stream.onmessage = event => {
+      const next: LiveReply | null = JSON.parse(event.data);
+      setStreamPreview(next);
+      if (previous && previous.id !== next?.id) refreshTimeline.current();
+      previous = next;
+    };
+    stream.onerror = () => setStreamPreview(undefined);
+    return () => { stream.close(); setStreamPreview(undefined); };
+  }, [active, groupId, role, work]);
+  const preview = streamPreview === undefined ? newest?.preview : streamPreview;
+  const followPreview = useCallback(() => {
+    const log = timeline.current;
+    if (active && log && followNewest.current) log.scrollTop = log.scrollHeight;
+  }, [active]);
   const previousTimeline = useRef<{ active: boolean; snapshot?: RoleTimeline; catchingUp: boolean }>({ active, catchingUp: false });
   const previous = previousTimeline.current;
   const animateArrivals = active && previous.active && !previous.catchingUp && previous.snapshot !== undefined && !reducedMotion;
@@ -429,7 +472,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
               <Event event={event} arrivalDelay={arrival(event.id)} />}
           </Fragment>;
         })}
-        {preview && <ReplyPreview key={`preview/${preview.id}`} preview={preview} role={role} />}
+        {preview && <ReplyPreview key={`preview/${preview.id}`} preview={preview} role={role} onAdvance={followPreview} />}
       </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}
     </motion.div>
     <div className="grid shrink-0 gap-1 border-t border-[var(--line-soft)] px-2 py-2 sm:px-3">

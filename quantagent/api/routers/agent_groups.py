@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import Request, APIRouter, Body, Header, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, Field, field_validator, model_validator
 from tortoise.exceptions import IntegrityError
 from tortoise.transactions import in_transaction
@@ -40,6 +41,7 @@ from quantagent.services.agent_group_paper import assert_flat
 from quantagent.services.agent_group_service import normalize_symbol
 from quantagent.services import agent_group_research as research
 from quantagent.services import dsh_sandbox
+from quantagent.services.dsh_live_reply import stream_reply
 from quantagent.services.data_sources import resolve_data_source, source_to_market_config
 from quantagent.services.python_strategy_runtime import validate_python_strategy
 from quantagent.services.research_markets import (
@@ -162,6 +164,14 @@ async def group_role_timeline(group_id: UUID, role: Role, work: UUID | None = No
                               before: int | None = Query(None, ge=1, le=2**63 - 1)):
     await get_group(group_id)
     return ok(await role_timeline(group_id, role, work_id=work, before=before))
+
+
+@router.get("/{group_id}/timeline/{role}/live")
+async def group_live_reply(group_id: UUID, role: Role, work: UUID | None = None):
+    await get_group(group_id)
+    return StreamingResponse(stream_reply(group_id, role, work), media_type="text/event-stream", headers={
+        "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no",
+    })
 
 
 class ConversationMessage(Contract):

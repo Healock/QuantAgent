@@ -108,11 +108,11 @@ RESPONSES = {
 }
 
 
-def expect_activity_at_bottom_right(page, capsule):
+def expect_activity_at_bottom_right(page, capsule, bottom=16):
     expect(capsule).to_be_in_viewport()
     box = capsule.bounding_box()
     assert abs(page.evaluate("innerWidth") - box["x"] - box["width"] - 16) < 1
-    assert abs(page.evaluate("innerHeight") - box["y"] - box["height"] - 16) < 1
+    assert abs(page.evaluate("innerHeight") - box["y"] - box["height"] - bottom) < 1
 
 
 def exercise(url):
@@ -269,6 +269,8 @@ def exercise(url):
                 return route.fulfill(json={"status": "success", "data": {"items": [{"id": 1, "document_id": "note-1",
                     "work_id": "test-meeting", "revision": 1, "kind": "note", "title": "跨角色共享笔记", "author": "researcher",
                     "created_at": "2026-12-05T00:00:04Z", "provenance": {}}]}})
+            if request.method == "GET" and "/api/agent-groups/group-1/timeline/" in path and path.endswith("/live"):
+                return route.fulfill(status=204)
             if request.method == "GET" and "/api/agent-groups/group-1/timeline/" in path:
                 role = path.rsplit("/", 1)[1]
                 params = parse_qs(urlsplit(request.url).query)
@@ -817,11 +819,14 @@ def exercise(url):
         expect(left.get_by_text("请解释最后判断", exact=True)).to_be_visible()
         page.get_by_role("link", name="共享工作区", exact=True).click()
         expect(page.get_by_text("跨角色共享笔记", exact=True)).to_be_visible()
+        shell = page.locator(".qa-console > .nw-shell")
+        shell_height = shell.bounding_box()["height"]
         active_items[:] = [{"run_id": "test-run", "revision": 1, "kind": "conversation", "group_id": "group-1",
                            "group_name": "观察小组", "target_id": "direct-1", "role": "judge", "phase": "generating"}]
         capsule = page.get_by_role("complementary", name="Agent 活动")
         expect(capsule.get_by_text("生成中", exact=True)).to_be_visible(timeout=8000)
         expect_activity_at_bottom_right(page, capsule)
+        assert shell.bounding_box()["height"] == shell_height
         expect(page.locator("header").get_by_text("0.0.2-beta.1", exact=True)).to_be_visible()
         nav.get_by_role("link", name="系统管理").click()
         expect(capsule.get_by_text("生成中", exact=True)).to_be_visible()
@@ -847,7 +852,7 @@ def exercise(url):
         send_button = left.get_by_role("button", name="发送", exact=True)
         expect(send_button).to_be_in_viewport()
         send_box = send_button.bounding_box()
-        assert send_box["y"] + send_box["height"] <= capsule.bounding_box()["y"]
+        assert send_box["x"] + send_box["width"] <= capsule.bounding_box()["x"]
         active_items[0].update(revision=3, phase="failed", error="DSH_PROMPT_TOO_LONG",
                                prompt_budget={"stage": "judge", "prompt_chars": 15132, "limit_chars": 12000})
         expect(capsule.get_by_text("终审 · QA 发送前拦截 · 15,132 / 12,000 字符", exact=True)).to_be_visible(timeout=8000)
@@ -881,9 +886,17 @@ def exercise(url):
         mobile_send = mobile_left.get_by_role("button", name="发送", exact=True)
         expect(mobile_send).to_be_in_viewport()
         mobile_capsule = mobile.get_by_role("complementary", name="Agent 活动")
-        expect_activity_at_bottom_right(mobile, mobile_capsule)
+        expect_activity_at_bottom_right(mobile, mobile_capsule, bottom=72)
+        mobile_shell = mobile.locator(".qa-console > .nw-shell")
+        shell_height = mobile_shell.bounding_box()["height"]
         send_box = mobile_send.bounding_box()
-        assert send_box["y"] + send_box["height"] <= mobile_capsule.bounding_box()["y"]
+        capsule_box = mobile_capsule.bounding_box()
+        assert capsule_box["y"] + capsule_box["height"] <= send_box["y"]
+        active_items.clear()
+        expect(mobile_capsule).to_have_count(0, timeout=8000)
+        assert mobile_shell.bounding_box()["height"] == shell_height
+        current = mobile_send.bounding_box()
+        assert abs(current["y"] - send_box["y"]) < 1, (send_box, current)
         expect(mobile.locator("header").get_by_text("0.0.2-beta.1", exact=True)).to_be_in_viewport()
         active_items.clear()
         if folder := os.getenv("QA_SCREEN_DIR"):
@@ -944,7 +957,7 @@ def exercise(url):
         expect(beta.get_by_role("region", name="研究证据").get_by_text("截点之后")).to_be_visible()
         assert beta.evaluate("document.documentElement.scrollWidth === window.innerWidth")
         beta.close()
-        exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows, conversation_previews)
+        exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows)
         exercise_model_settings(browser, url, fixture, errors)
         exercise_system_logs(browser, url, fixture, errors)
         exercise_login(browser, url, errors)
@@ -953,26 +966,59 @@ def exercise(url):
         browser.close()
 
 
-def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows, conversation_previews):
+def assert_reasoning_view(thought, expanded):
+    geometry = thought.evaluate("""section => {
+        const preview = section.querySelector('button').nextElementSibling;
+        const text = preview.firstElementChild;
+        const bounds = preview.getBoundingClientRect();
+        const node = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+        const center = rect => (rect.top + rect.bottom) / 2 - bounds.top;
+        return {
+            first: center(lines[0]), last: center(lines.at(-1)), height: bounds.height,
+            fullHeight: text.offsetHeight, lineHeight: parseFloat(getComputedStyle(preview).lineHeight),
+        };
+    }""")
+    assert 0 <= geometry["last"] <= geometry["height"], geometry
+    if expanded:
+        assert geometry["first"] >= 0 and abs(geometry["height"] - geometry["fullHeight"]) < 1, geometry
+    else:
+        assert geometry["first"] < 0 and abs(geometry["height"] - geometry["lineHeight"] * 6) < 1, geometry
+
+
+def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows):
     def message(index, role="researcher"):
         return {"id": str(index), "role": role, "at": "2026-12-05T00:00:05Z", "kind": "message",
                 "data": {"text": f"淡入测试 {index}"}}
 
-    conversation_rows[:] = [message(index) for index in range(1, 82)] + [message(82, "reviewer")]
     for preference, index in [("no-preference", 83), ("reduce", 86)]:
+        conversation_rows[:] = [message(index) for index in range(1, 82)] + [message(82, "reviewer")]
         page = browser.new_page(reduced_motion=preference)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.route("**/*", fixture)
         page.add_init_script("""(() => {
             window.arrivals = {};
-            const item = 'div[aria-label$="消息记录"] > ol > li, ul[aria-label="工具执行"] > li, ul[aria-label="工具执行"] > li > div:last-child';
+            window.replyStreams = {};
+            window.EventSource = class {
+                constructor(url) { window.replyStreams[url] = this; this.url = url; }
+                close() { delete window.replyStreams[this.url]; }
+            };
+            window.publishReply = payload => window.replyStreams['/api/agent-groups/group-1/timeline/researcher/live']
+                .onmessage({data: JSON.stringify(payload)});
+            const item = 'div[aria-label$="消息记录"] > div > ol > li.nw-message, .nw-message details > summary, ul[aria-label="工具执行"] > li, ul[aria-label="工具执行"] > li > div:last-child';
             new MutationObserver(records => {
                 for (const record of records) {
                     const nodes = record.type === 'attributes' ? [record.target] : [...record.addedNodes];
                     for (const node of nodes) if (node instanceof HTMLElement) {
-                        for (const row of [node, ...node.querySelectorAll('li')]) {
+                        for (const row of [node, ...node.querySelectorAll(item)]) {
                             if (!row.matches(item)) continue;
-                            const label = row.textContent.match(/淡入测试 [0-9]+|调用工具 · fade-check|模型请求 #7|工具执行失败/)?.[0];
+                            const text = row.matches('ul[aria-label="工具执行"] > li') ? row.firstElementChild.textContent : row.textContent;
+                            const label = text.match(/淡入测试 [0-9]+|^调用工具 · (?:fade-check|qa_macro)|^模型请求 #7|^工具执行失败|^工具结果/)?.[0];
+                            if (label === '模型请求 #7' && !row.matches('summary')) continue;
+                            if (label?.startsWith('调用工具') && !row.matches('li')) continue;
+                            if (label === '工具结果' && !row.matches('ul[aria-label="工具执行"] > li > div:last-child')) continue;
                             if (!label) continue;
                             (window.arrivals[label] ??= []).push(Number(getComputedStyle(row).opacity));
                         }
@@ -983,20 +1029,37 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
         page.goto(f"{url}/groups/group-1")
         log = page.get_by_label("研究员消息记录")
         expect(log.get_by_text("淡入测试 81", exact=True)).to_be_visible()
+        assert log.evaluate("""log => {
+            const text = log.querySelector('.nw-message-content p');
+            const selection = getComputedStyle(text, '::selection');
+            const probe = document.createElement('span');
+            probe.style.backgroundColor = 'var(--plum-6)';
+            probe.style.color = 'var(--plum-12)';
+            log.append(probe);
+            const expected = getComputedStyle(probe);
+            const matches = selection.backgroundColor === expected.backgroundColor && selection.color === expected.color;
+            probe.remove();
+            return matches && getComputedStyle(log, '::-webkit-scrollbar').width === '6px' &&
+                getComputedStyle(log, '::-webkit-scrollbar-thumb').borderRadius === '3px';
+        }""")
         log.get_by_role("button", name="加载更早消息").click()
         expect(log.get_by_text("淡入测试 1", exact=True)).to_be_attached()
         conversation_rows.append(message(index))
+        if preference == "reduce":
+            conversation_rows.append({**message(93), "kind": "tool_call", "data": {"name": "fade-check"}})
         if preference == "no-preference":
             conversation_rows.extend([
                 {**message(84), "kind": "model_request", "data": {"index": 7, "outcome": "forwarded",
                     "stop_reason": "tool_call", "elapsed_ms": 1250}},
+                {**message(85), "kind": "tool_call", "data": {"name": "qa_macro", "call_id": "macro-1"}},
+                {**message(86), "kind": "tool_result", "data": {"text": "同批工具结果", "call_id": "macro-1"}},
                 {**message(87), "kind": "tool_call", "data": {"name": "fade-check", "call_id": "read-1"}},
                 {**message(88), "kind": "tool_call", "data": {"name": "qa_market", "call_id": "market-1"}},
             ])
             card = log.locator("ol > li").filter(has_text="模型请求 #7")
             expect(card.get_by_text("调用工具 · fade-check", exact=True)).to_be_visible()
             expect(card.get_by_text("暂未返回结果", exact=True)).to_have_count(2)
-            for label in ("淡入测试 83", "模型请求 #7"):
+            for label in ("淡入测试 83", "模型请求 #7", "调用工具 · fade-check", "调用工具 · qa_macro", "工具结果"):
                 page.wait_for_function("label => window.arrivals[label]?.includes(1)", arg=label)
                 assert page.evaluate("label => window.arrivals[label][0] < 0.2", label)
             conversation_rows.extend([
@@ -1010,25 +1073,130 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             assert page.evaluate("window.arrivals['工具执行失败'].some(value => value < 0.2)")
             tools.filter(has_text="qa_market").get_by_text("工具执行失败", exact=True).click()
             expect(card.get_by_text("行情工具的错误详情", exact=True)).to_be_visible()
-            draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:06Z", "text": "", "thinking": True}
-            conversation_previews["researcher"] = draft
+            log.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+            page.wait_for_function("""() => {
+                const log = document.querySelector('[aria-label="研究员消息记录"]');
+                return log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+            }""")
+            draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:05Z", "text": "", "thinking": True,
+                     "reasoning": "先检查"}
+            page.evaluate("draft => window.publishReply(draft)", draft)
+            page.wait_for_function("""() => {
+                const lines = document.querySelector('[aria-label="思考过程"] [data-qa-line-reveal]');
+                return lines?.clientHeight && !getComputedStyle(lines.firstElementChild).maskImage.includes('gradient');
+            }""")
+            draft["reasoning"] += "波动"
+            page.evaluate("draft => window.publishReply(draft)", draft)
+            page.wait_for_function("""() => {
+                const lines = document.querySelector('[aria-label="思考过程"] [data-qa-line-reveal]');
+                return lines?.textContent === '先检查波动' && lines.clientHeight === lines.firstElementChild.offsetHeight &&
+                    getComputedStyle(lines.firstElementChild).maskImage.includes('gradient');
+            }""")
+            draft["reasoning"] += "\n" + "核对成交量与价格走势。" * 120 + "\n思考末行"
+            page.evaluate("""draft => {
+                const log = document.querySelector('[aria-label="研究员消息记录"]');
+                window.replyFrames = [];
+                window.recordReplyFrames = true;
+                const sample = () => {
+                    const lines = log.querySelector('[aria-label="实时回复"] [data-qa-line-reveal]');
+                    if (lines) window.replyFrames.push({height: lines.clientHeight, full: lines.firstElementChild.offsetHeight,
+                        mask: lines.firstElementChild.style.maskImage, top: log.scrollTop});
+                    if (window.recordReplyFrames) requestAnimationFrame(sample);
+                };
+                requestAnimationFrame(sample);
+                window.publishReply(draft);
+            }""", draft)
             preview = log.get_by_label("实时回复")
             expect(preview.get_by_text("思考中", exact=True)).to_be_visible()
-            draft.update(text="我先核对行情", thinking=False)
-            expect(preview.get_by_text("我先核对行情", exact=True)).to_be_visible()
-            draft["text"] += "，然后复查新闻。"
-            expect(preview.get_by_text("我先核对行情，然后复查新闻。", exact=True)).to_be_visible()
-            conversation_rows.append({**message(91), "data": {"text": draft["text"]}})
-            conversation_previews.clear()
+            thought = preview.get_by_label("思考过程")
+            expect(thought).to_contain_text("先检查波动")
+            page.wait_for_function("""() => {
+                const frames = window.replyFrames;
+                const partial = frames.filter(frame => frame.height > 0 && frame.height < frame.full && frame.mask);
+                return new Set(partial.map(frame => frame.height)).size >= 3 &&
+                    new Set(partial.map(frame => frame.top)).size >= 6;
+            }""")
+            page.evaluate("window.recordReplyFrames = false")
+            toggle = thought.get_by_role("button", name="思考过程")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            page.wait_for_function("""() => {
+                const lines = document.querySelector('[aria-label="思考过程"] [data-qa-line-reveal]');
+                return lines.clientHeight === lines.firstElementChild.offsetHeight;
+            }""")
+            assert_reasoning_view(thought, expanded=False)
+            toggle.click()
+            expect(toggle).to_have_attribute("aria-expanded", "true")
+            assert_reasoning_view(thought, expanded=True)
+            toggle.click()
+            assert_reasoning_view(thought, expanded=False)
+            log.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+            # Scrolling away from the latest line cancels automatic following.
+            log.hover()
+            page.mouse.wheel(0, -450)
+            page.wait_for_function("""() => {
+                const log = document.querySelector('[aria-label="研究员消息记录"]');
+                return log.scrollHeight - log.clientHeight - log.scrollTop > 180;
+            }""")
+            paused_top = log.evaluate("el => el.scrollTop")
+            draft.update(text="我先核对 **行情**\n\n" + "\n".join(f"- 风险检查 {i}" for i in range(18)), thinking=False)
+            page.evaluate("draft => window.publishReply(draft)", draft)
+            body_lines = preview.locator('[data-qa-line-reveal]').last
+            expect(preview.locator("strong").get_by_text("行情", exact=True)).to_be_attached()
+            page.wait_for_function("""() => {
+                const lines = [...document.querySelectorAll('[aria-label="实时回复"] [data-qa-line-reveal]')].at(-1);
+                return lines.clientHeight > 20 && lines.clientHeight < lines.firstElementChild.offsetHeight &&
+                    !!lines.firstElementChild.style.maskImage;
+            }""")
+            assert abs(log.evaluate("el => el.scrollTop") - paused_top) < 3
+            log.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+            page.wait_for_function("""() => {
+                const log = document.querySelector('[aria-label="研究员消息记录"]');
+                const lines = [...log.querySelectorAll('[aria-label="实时回复"] [data-qa-line-reveal]')].at(-1);
+                return lines.clientHeight === lines.firstElementChild.offsetHeight &&
+                    log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+            }""")
+            rendered_height = body_lines.evaluate("el => el.clientHeight")
+            conversation_rows.extend([
+                {**message(91), "kind": "model_request", "data": {"index": 8, "outcome": "forwarded",
+                    "stop_reason": "stop", "elapsed_ms": 1250, "reasoning": draft["reasoning"]}},
+                {**message(92), "data": {"text": draft["text"] +
+                    "\n\n| 指标 | 值 |\n| --- | --- |\n| 波动 | `2%` |\n\n- 检查成交量"}},
+            ])
+            page.evaluate("window.publishReply(null)")
             expect(preview).to_have_count(0)
-            expect(log.get_by_text(draft["text"], exact=True)).to_have_count(1)
+            final_lines = log.locator('ol > li').filter(has_text="风险检查 17").locator('[data-qa-line-reveal]')
+            assert final_lines.evaluate("el => el.clientHeight") >= rendered_height - 12
+            expect(log.get_by_role("cell", name="2%")).to_be_visible()
+            expect(log.get_by_role("listitem").filter(has_text="检查成交量").last).to_be_visible()
+            log.get_by_text("模型请求 #8", exact=False).click()
+            history = log.get_by_label("思考过程")
+            expect(history).to_contain_text(draft["reasoning"])
+            history_toggle = history.get_by_role("button", name="思考过程")
+            expect(history_toggle).to_have_attribute("aria-expanded", "false")
+            assert_reasoning_view(history, expanded=False)
+            history_toggle.press("Enter")
+            assert_reasoning_view(history, expanded=True)
+            history_toggle.press("Space")
+            assert_reasoning_view(history, expanded=False)
+            desktop_viewport = page.viewport_size
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert_reasoning_view(history, expanded=False)
+            page.set_viewport_size(desktop_viewport)
             conversation_rows.append(message(85, "reviewer"))
             page.get_by_role("tab", name="独立复核员", exact=True).click()
             expect(page.get_by_text("淡入测试 85", exact=True)).to_be_visible()
             assert page.evaluate("window.arrivals['淡入测试 85']?.every(value => value === 1)")
+            page.wait_for_function("!Object.keys(window.replyStreams).some(url => url.endsWith('/researcher/live'))")
         else:
             expect(log.get_by_text("淡入测试 86", exact=True)).to_be_visible()
             assert page.evaluate("window.arrivals['淡入测试 86']?.every(value => value === 1)")
+            expect(log.get_by_text("调用工具 · fade-check", exact=True)).to_be_visible()
+            assert page.evaluate("window.arrivals['调用工具 · fade-check']?.every(value => value === 1)")
+            page.evaluate("""() => window.publishReply({id: 'reduced', work_id: 'test-meeting', at: '2026-12-05T00:00:06Z',
+                text: '**直接显示**', thinking: false, reasoning: '思考文本'})""")
+            expect(log.get_by_label("实时回复").get_by_text("直接显示", exact=True)).to_be_visible()
+            expect(log.get_by_label("实时回复").locator('[data-qa-line-reveal]')).to_have_count(0)
+            expect(log.get_by_label("思考过程").get_by_role("button")).to_have_count(0)
         for label in ("淡入测试 81", "淡入测试 1"):
             assert page.evaluate("label => window.arrivals[label]?.every(value => value === 1)", label)
         page.close()

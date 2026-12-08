@@ -1,5 +1,5 @@
 import { useDisplayTime } from '../system/display-time';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import { Spinner } from '@heroui/spinner';
@@ -14,8 +14,9 @@ import { activityPhaseLabel, isActivityRunning, useActivities } from '../system/
 import { useResource } from '../useResource';
 import { QueryFeedback } from '../workspace';
 import { ConversationReply } from './conversation-reply';
+import { LineReveal } from './line-reveal';
 import { conversationRows, type Execution, type ToolExecution } from './conversation-execution';
-import { conversation, describePromptBudget, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type LiveReply, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
+import { conversation, describePromptBudget, openRoleReply, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type LiveReply, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
 
 const meetingStatus: Record<string, string> = { QUEUED: '等待运行', ANALYZING: '运行中', COMPLETED: '已完成', FAILED: '未完成' };
 const verdicts: Record<string, string> = { OBSERVED: '已记录观察', REVIEW_REQUESTED: '已发起评审', SUBMIT: '已记录提案', DEFER: '暂不提交', REJECT: '不提交' };
@@ -56,7 +57,7 @@ const reasons: Record<string, string> = {
   DSH_MODEL_REQUEST_INVALID: '角色提交的模型请求不符合平台协议。',
   DSH_MODEL_REQUEST_TOO_LARGE: '模型请求体超过 QA 网关上限（HTTP 413）。',
   DSH_OUTPUT_BUDGET_INVALID: 'DSH 输出预算配置无效，请检查服务端配置。',
-  DSH_MODEL_REQUEST_LIMIT: '角色的模型请求超出平台限制。',
+  DSH_MODEL_REQUEST_LIMIT: '角色已达到 QA 网关的模型请求次数上限。',
   PROPOSAL_NOT_CLEARED: '没有获得复核支持的提案。',
   PROPOSAL_EXPIRED: '提案在会议结束前已过期。',
 };
@@ -121,24 +122,28 @@ const modelStops: Record<string, string> = { stop: '正常结束', tool_call: '�
 const tokenCount = (value: number) => `${value.toLocaleString('zh-CN')} tokens`;
 
 type Arrival = (id: string) => number | undefined;
-const noArrival: Arrival = () => undefined;
 
-function useEntrance(arrivalDelay?: number) {
+function useEntrance(arrivalDelay?: number, offset = 0) {
   const [delay] = useState(arrivalDelay);
   return {
-    initial: delay === undefined ? false as const : { opacity: 0.06 },
-    animate: { opacity: 1 },
-    transition: { duration: 0.42, delay, ease: 'easeOut' as const },
+    initial: delay === undefined ? false as const : { opacity: 0.06, y: offset },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: offset ? 0.48 : 0.42, delay, ease: 'easeOut' as const },
   };
 }
 
-function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay?: number }) {
-  const entrance = useEntrance(arrivalDelay);
+function Event({ event, arrivalDelay, revealedHeight }: {
+  event: ConversationEvent; arrivalDelay?: number; revealedHeight?: number;
+}) {
+  const [progressive] = useState(event.kind === 'message' && arrivalDelay !== undefined);
+  const [initialHeight] = useState(revealedHeight);
+  const entrance = useEntrance(initialHeight ? undefined : arrivalDelay);
   const displayTime = useDisplayTime();
   const time = <time className="qa-muted text-xs tabular-nums" dateTime={event.at}>{displayTime(event.at, 'clock')}</time>;
   if (event.kind === 'message' || event.kind === 'user_message') {
     const own = event.kind === 'user_message';
-    return <motion.li {...entrance} className={`nw-message flex max-w-full flex-col items-start gap-1 sm:max-w-[86%] ${own ? 'self-end' : 'self-start'}`}>
+    const reply = <ConversationReply text={event.data.text} role={own ? undefined : event.role} own={own} />;
+    return <motion.li {...entrance} className={`nw-message flex max-w-full flex-col items-start gap-1 sm:max-w-[86%] ${own ? 'self-end' : 'self-start'} ${progressive ? 'w-full' : ''}`}>
       <div data-nw-ui className={`nw-message-content w-full rounded-lg ${own ? 'is-self' : ''}`}>
         <div className="flex flex-wrap items-center gap-x-3 px-3 pt-2 text-xs">
           <span className="font-bold text-[var(--ink)]">{own ? '你' : roleNames[event.role]}</span>
@@ -147,7 +152,7 @@ function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay
           </span>}
           <span className="ml-auto">{time}</span>
         </div>
-        <ConversationReply text={event.data.text} role={own ? undefined : event.role} />
+        {progressive ? <LineReveal initialHeight={initialHeight}>{reply}</LineReveal> : reply}
       </div>
     </motion.li>;
   }
@@ -167,16 +172,17 @@ function ExecutionTime({ at }: { at: string }) {
   return <time className="qa-muted ml-auto text-xs tabular-nums" dateTime={at}>{displayTime(at, 'clock')}</time>;
 }
 
-function ModelDetails({ event }: { event: NonNullable<Execution['model']> }) {
+function ModelDetails({ event, arrivalDelay }: { event: NonNullable<Execution['model']>; arrivalDelay?: number }) {
+  const entrance = useEntrance(arrivalDelay);
   const { index, elapsed_ms, requested_max_tokens, input_tokens, output_tokens, reasoning_tokens, stop_reason, outcome,
     request_bytes, request_limit_bytes, request_bytes_incomplete } = event.data;
   const stop = outcome === 'forwarded' ? modelStops[stop_reason ?? ''] ?? '未返回停止原因' : reasons[outcome] ?? '请求中断';
   return <details className="group">
-    <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
+    <motion.summary {...entrance} className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
       <span className="font-semibold">模型请求 #{index} · {stop} · {(elapsed_ms / 1000).toFixed(2)} 秒</span>
       <ExecutionTime at={event.at} />
       <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
-    </summary>
+    </motion.summary>
     <div className="qa-muted grid gap-1 border-t border-[var(--line-soft)] px-3 py-2 text-xs [overflow-wrap:anywhere]">
       {request_bytes !== undefined && <div>请求体：{request_bytes_incomplete ? '至少 ' : ''}{request_bytes.toLocaleString()} 字节
         {request_limit_bytes !== undefined && ` · 上限 ${request_limit_bytes.toLocaleString()} 字节`}</div>}
@@ -186,12 +192,13 @@ function ModelDetails({ event }: { event: NonNullable<Execution['model']> }) {
         <div>实际输出：{output_tokens === undefined ? '未返回' : tokenCount(output_tokens)}</div>
         <div>推理用量：{reasoning_tokens === undefined ? '未返回' : tokenCount(reasoning_tokens)}</div>
       </>}
+      {event.data.reasoning && <ReasoningText text={event.data.reasoning} />}
     </div>
   </details>;
 }
 
 function ToolStatus({ tool, arrivalDelay }: { tool: ToolExecution; arrivalDelay?: number }) {
-  const entrance = useEntrance(arrivalDelay);
+  const entrance = useEntrance(arrivalDelay, 4);
   const { result } = tool;
   const suppliedFile = result && !result.data.failed &&
     /^<path>(?:[^<>\r\n]*\/)?(evidence|review)\.json<\/path>/.exec(result.data.text)?.[1];
@@ -208,15 +215,14 @@ function ToolStatus({ tool, arrivalDelay }: { tool: ToolExecution; arrivalDelay?
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-1.5 [&::-webkit-details-marker]:hidden">
         {label}<ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
       </summary>
-      <pre className="mt-1 max-h-48 overflow-auto rounded-md bg-[var(--mauve-3)] p-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{result.data.text}</pre>
+      <pre className="nw-scrollbar mt-1 max-h-48 overflow-auto rounded-md bg-[var(--mauve-3)] p-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{result.data.text}</pre>
     </details> : <div className="qa-muted flex flex-wrap items-center gap-x-1.5">{label}</div>}
   </motion.div>;
 }
 
 function ExecutionTool({ tool, arrival }: { tool: ToolExecution; arrival: Arrival }) {
   const { call, result } = tool;
-  const rowDelay = arrival((tool.call ?? tool.result).id);
-  const entrance = useEntrance(rowDelay);
+  const entrance = useEntrance(call ? arrival(call.id) : undefined, 5);
   return <motion.li {...entrance} className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-0.5 py-1">
     {call && <div className="flex min-w-0 flex-wrap items-center gap-x-1.5">
       <TerminalRounded className="!size-4 text-[var(--plum-11)]" aria-hidden="true" />
@@ -224,26 +230,60 @@ function ExecutionTool({ tool, arrival }: { tool: ToolExecution; arrival: Arriva
       <ExecutionTime at={call.at} />
     </div>}
     <ToolStatus key={result?.id ?? 'pending'} tool={tool}
-      arrivalDelay={rowDelay === undefined && result ? arrival(result.id) : undefined} />
+      arrivalDelay={result ? arrival(result.id) : undefined} />
   </motion.li>;
 }
 
 function ExecutionRow({ execution, arrival }: { execution: Execution; arrival: Arrival }) {
-  const rowDelay = arrival(execution.anchor.id);
-  const entrance = useEntrance(rowDelay);
-  return <motion.li {...entrance} className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
+  return <li className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
     <div data-nw-ui className="nw-message-content min-w-0 rounded-lg text-xs">
-      {execution.model && <ModelDetails event={execution.model} />}
+      {execution.model && <ModelDetails event={execution.model} arrivalDelay={arrival(execution.model.id)} />}
       {execution.tools.length > 0 && <ul aria-label="工具执行" className={`divide-y divide-[var(--line-soft)] px-3 py-0.5 ${execution.model ? 'border-t border-[var(--line-soft)]' : ''}`}>
         {execution.tools.map(tool => <ExecutionTool key={(tool.call ?? tool.result).id} tool={tool}
-          arrival={rowDelay === undefined ? arrival : noArrival} />)}
+          arrival={arrival} />)}
       </ul>}
     </div>
-  </motion.li>;
+  </li>;
 }
 
-function ReplyPreview({ preview, role }: { preview: LiveReply; role: Role }) {
-  return <li className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
+const REASONING_PREVIEW_LINES = 6;
+
+function ReasoningText({ text, progressive }: { text: string; progressive?: boolean }) {
+  const id = useId();
+  const content = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+
+  useLayoutEffect(() => {
+    const body = content.current;
+    if (!body) return;
+    const measure = () => {
+      const lineHeight = parseFloat(getComputedStyle(body).lineHeight);
+      setCanExpand(body.offsetHeight > Math.ceil(REASONING_PREVIEW_LINES * lineHeight));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, []);
+
+  return <section className="qa-muted border-s-2 border-[var(--line-soft)] ps-2 text-xs [overflow-wrap:anywhere]" aria-label="思考过程">
+    {canExpand ? <button type="button" data-nw-ui aria-controls={id} aria-expanded={expanded}
+      onClick={() => setExpanded(value => !value)}
+      className="mb-1 flex w-full cursor-pointer items-center gap-1 bg-transparent text-left font-semibold hover:text-[var(--accent)]">
+      <ChevronRightRounded className={`!size-4 ${expanded ? 'rotate-90' : ''}`} aria-hidden="true" />思考过程
+    </button> : <div className="mb-1 font-semibold">思考过程</div>}
+    <div id={id} className="flex flex-col justify-end overflow-clip whitespace-pre-wrap"
+      style={expanded ? undefined : { maxHeight: `${REASONING_PREVIEW_LINES}lh` }}>
+      <div ref={content} className="shrink-0">{progressive ? <LineReveal liveText={text}>{text}</LineReveal> : text}</div>
+    </div>
+  </section>;
+}
+
+function ReplyPreview({ preview, role, onBodyReveal, progressive }: {
+  preview: LiveReply; role: Role; onBodyReveal: (height: number) => void; progressive: boolean;
+}) {
+  return <li className="nw-message w-full min-w-0 max-w-full self-start sm:max-w-[86%]">
     <div data-nw-ui className="nw-message-content rounded-lg" aria-label="实时回复">
       <div className="flex flex-wrap items-center gap-x-2 px-3 pt-2 text-xs">
         <span className="font-bold text-[var(--ink)]">{roleNames[role]}</span>
@@ -252,9 +292,18 @@ function ReplyPreview({ preview, role }: { preview: LiveReply; role: Role }) {
         </span>
         <ExecutionTime at={preview.at} />
       </div>
-      {preview.text ? <ConversationReply text={preview.text} /> : <div className="h-2" />}
+      {preview.reasoning && <div className="px-3 py-2"><ReasoningText text={preview.reasoning} progressive={progressive} /></div>}
+      {preview.text ? (progressive ? <LineReveal liveText={preview.text} onReveal={onBodyReveal}><ConversationReply text={preview.text} /></LineReveal> :
+        <ConversationReply text={preview.text} />) : !preview.reasoning && <div className="h-2" />}
     </div>
   </li>;
+}
+
+type SeenReply = { preview: LiveReply; height: number };
+
+function matchesReply(event: TimelineEvent, preview?: LiveReply | null) {
+  return !!preview?.text && event.kind === 'message' && event.work_id === preview.work_id &&
+    Date.parse(event.at) >= Date.parse(preview.at) && event.data.text.trimStart().startsWith(preview.text.trim());
 }
 
 const chatLabels: Record<ChatState, string> = { waiting: '正式判断中 · 可留言', ready: '在线', busy: '等待回复', closed: '会话已关闭' };
@@ -290,13 +339,78 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const timeline = useRef<HTMLDivElement>(null);
+  const logContent = useRef<HTMLDivElement>(null);
   const historyRequest = useRef<AbortController>();
   const prependPosition = useRef<{ height: number; top: number }>();
   const followNewest = useRef(true);
   const readingPosition = useRef(0);
+  const scrollFrame = useRef(0);
+  const writtenTop = useRef<number>();
+  const seenReply = useRef<SeenReply>();
   const reducedMotion = useReducedMotion();
   const newest = live.data;
-  const preview = newest?.preview;
+  const [streamPreview, setStreamPreview] = useState<LiveReply | null>();
+  const refreshTimeline = useRef(live.reload);
+  useLayoutEffect(() => { refreshTimeline.current = live.reload; }, [live.reload]);
+  useEffect(() => {
+    if (!active) return;
+    const stream = openRoleReply(groupId, role, work);
+    let previous: LiveReply | null = null;
+    let finishTimer: number | undefined;
+    stream.onmessage = event => {
+      const next: LiveReply | null = JSON.parse(event.data);
+      window.clearTimeout(finishTimer);
+      // Keep the visible body in place while loading its saved replacement.
+      if (next || !previous?.text) setStreamPreview(next);
+      else finishTimer = window.setTimeout(() => setStreamPreview(null), 750);
+      if (previous && previous.id !== next?.id) refreshTimeline.current();
+      previous = next;
+    };
+    stream.onerror = () => {
+      window.clearTimeout(finishTimer);
+      setStreamPreview(undefined);
+    };
+    return () => { window.clearTimeout(finishTimer); stream.close(); setStreamPreview(undefined); };
+  }, [active, groupId, role, work]);
+  const candidatePreview = streamPreview === undefined ? newest?.preview : streamPreview;
+  const tail = newest?.events ?? [];
+  const preview = candidatePreview && !tail.some(event => matchesReply(event, candidatePreview)) ? candidatePreview : undefined;
+  useLayoutEffect(() => {
+    if (preview?.text && seenReply.current?.preview.id !== preview.id) seenReply.current = { preview, height: 0 };
+    else if (preview?.text && seenReply.current) seenReply.current.preview = preview;
+  }, [preview]);
+
+  const stopFollowing = useCallback(() => {
+    followNewest.current = false;
+    writtenTop.current = undefined;
+    cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = 0;
+  }, []);
+
+  const scrollToLatest = useCallback(() => {
+    const log = timeline.current;
+    if (!active || !log || !followNewest.current || scrollFrame.current) return;
+    if (reducedMotion) {
+      log.scrollTop = log.scrollHeight;
+      writtenTop.current = log.scrollTop;
+      return;
+    }
+    let previousTime = performance.now();
+    let position = log.scrollTop;
+    function step(now: number) {
+      scrollFrame.current = 0;
+      if (!log || !followNewest.current) return;
+      const target = log.scrollHeight - log.clientHeight;
+      const distance = target - position;
+      const finished = Math.abs(distance) < 1;
+      position = finished ? target : position + distance * (1 - Math.exp(-(now - previousTime) / 95));
+      previousTime = now;
+      log.scrollTop = position;
+      writtenTop.current = log.scrollTop;
+      if (!finished) scrollFrame.current = requestAnimationFrame(step);
+    }
+    scrollFrame.current = requestAnimationFrame(step);
+  }, [active, reducedMotion]);
   const previousTimeline = useRef<{ active: boolean; snapshot?: RoleTimeline; catchingUp: boolean }>({ active, catchingUp: false });
   const previous = previousTimeline.current;
   const animateArrivals = active && previous.active && !previous.catchingUp && previous.snapshot !== undefined && !reducedMotion;
@@ -304,12 +418,11 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const arrivals = new Map<string, number>();
   if (animateArrivals) for (const event of newest?.events ?? []) {
     if (event.kind === 'status' && event.data.status !== 'retrying' && !(event.data.status === 'failed' && event.data.reason)) continue;
-    if (!previousTail || compareEventIds(event.id, previousTail) > 0) arrivals.set(event.id, Math.min(arrivals.size * 0.065, 0.26));
+    if (!previousTail || compareEventIds(event.id, previousTail) > 0) arrivals.set(event.id, Math.min(arrivals.size * 0.12, 0.72));
   }
   const arrival: Arrival = id => arrivals.get(id);
   const events = older ? mergeEvents(older.events, newest?.events ?? []) : newest?.events ?? [];
   const works = { ...older?.works, ...newest?.works };
-  const tail = newest?.events ?? [];
   const last = tail.at(-1);
   const statusEvent = tail.filter(event => event.work_id === last?.work_id && event.kind === 'status').at(-1);
   const messages = conversationRows(events);
@@ -336,14 +449,33 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
 
   useLayoutEffect(() => {
     const log = timeline.current;
+    const content = logContent.current;
+    if (!active || !log || !content) return;
+    log.scrollTop = followNewest.current ? log.scrollHeight : readingPosition.current;
+    writtenTop.current = log.scrollTop;
+    const observer = new ResizeObserver(scrollToLatest);
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(scrollFrame.current);
+      scrollFrame.current = 0;
+    };
+  }, [active, scrollToLatest]);
+
+  useLayoutEffect(() => {
+    const log = timeline.current;
     if (!active || !log) return;
     if (prependPosition.current) {
       const { height, top } = prependPosition.current;
       readingPosition.current = top + log.scrollHeight - height;
       prependPosition.current = undefined;
-    }
-    log.scrollTop = followNewest.current ? log.scrollHeight : readingPosition.current;
-  }, [active, firstId, latestId, older?.older_before, preview?.id, preview?.text]);
+      log.scrollTop = readingPosition.current;
+      writtenTop.current = log.scrollTop;
+    } else if (previous.snapshot === undefined) {
+      log.scrollTop = log.scrollHeight;
+      writtenTop.current = log.scrollTop;
+    } else scrollToLatest();
+  }, [active, firstId, latestId, older?.older_before, preview?.id, previous.snapshot, scrollToLatest]);
 
   async function loadOlder() {
     if (!cursor || loadingOlder) return;
@@ -355,7 +487,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
       const page = await roleTimeline(groupId, role, work, controller.signal, cursor);
       if (controller.signal.aborted) return;
       if (timeline.current) prependPosition.current = { height: timeline.current.scrollHeight, top: timeline.current.scrollTop };
-      followNewest.current = false;
+      stopFollowing();
       setOlder(previous => ({ ...page, events: mergeEvents(page.events, previous?.events ?? [], newest?.events ?? []),
         works: { ...page.works, ...previous?.works, ...newest?.works } }));
     } catch (cause) {
@@ -399,33 +531,43 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
         {working && <RoleActivityIcon />}{status}
       </div>
     </div>
-    <motion.div ref={timeline} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4" tabIndex={0}
+    <motion.div ref={timeline} className="nw-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:none] sm:px-4" tabIndex={0}
       initial={false} animate={{ opacity: active || reducedMotion ? 1 : 0.7 }}
       transition={{ duration: active && !reducedMotion ? 0.12 : 0, ease: 'easeOut' }}
-      aria-label={`${roleNames[role]}消息记录`} onScroll={event => {
+      aria-label={`${roleNames[role]}消息记录`}
+      onWheel={event => { if (event.deltaY < 0) stopFollowing(); }}
+      onTouchMove={() => { if (scrollFrame.current) stopFollowing(); }}
+      onScroll={event => {
         if (!active) return;
         const log = event.currentTarget;
         readingPosition.current = log.scrollTop;
-        followNewest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+        const programmatic = Math.abs(log.scrollTop - (writtenTop.current ?? -100)) < 1;
+        if (programmatic || log.clientHeight === 0) return;
+        stopFollowing();
+        followNewest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 28;
       }}>
-      <QueryFeedback {...live} />
-      {cursor && <div className="mb-2 text-center"><Button data-nw-ui size="sm" variant="light" isLoading={loadingOlder} onPress={() => void loadOlder()}>
-        加载更早消息
-      </Button></div>}
-      {historyError && <p className="text-danger text-xs" role="alert">{historyError}</p>}
-      {messages.length || preview ? <ol className="flex min-w-0 flex-col gap-2 p-0">
-        {messages.map(({ event, execution }, index) => {
-          return <Fragment key={event.id}>
-            {!work && messages[index - 1]?.event.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
-              <Link className="qa-link" to={workPath(groupId, event.work_id, role)}>{workLabels[works[event.work_id]?.kind ?? 'meeting'] ?? '会话'}</Link>
-              <time dateTime={works[event.work_id]?.as_of ?? event.at}>{displayTime(works[event.work_id]?.as_of ?? event.at)}</time>
-            </li>}
-            {execution ? <ExecutionRow execution={execution} arrival={arrival} /> :
-              <Event event={event} arrivalDelay={arrival(event.id)} />}
-          </Fragment>;
-        })}
-        {preview && <ReplyPreview key={`preview/${preview.id}`} preview={preview} role={role} />}
-      </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}
+      <div ref={logContent}>
+        <QueryFeedback {...live} />
+        {cursor && <div className="mb-2 text-center"><Button data-nw-ui size="sm" variant="light" isLoading={loadingOlder} onPress={() => void loadOlder()}>
+          加载更早消息
+        </Button></div>}
+        {historyError && <p className="text-danger text-xs" role="alert">{historyError}</p>}
+        {messages.length || preview ? <ol className="flex min-w-0 flex-col gap-2 p-0">
+          {messages.map(({ event, execution }, index) => {
+            return <Fragment key={event.id}>
+              {!work && messages[index - 1]?.event.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
+                <Link className="qa-link" to={workPath(groupId, event.work_id, role)}>{workLabels[works[event.work_id]?.kind ?? 'meeting'] ?? '会话'}</Link>
+                <time dateTime={works[event.work_id]?.as_of ?? event.at}>{displayTime(works[event.work_id]?.as_of ?? event.at)}</time>
+              </li>}
+              {execution ? <ExecutionRow execution={execution} arrival={arrival} /> :
+                <Event event={event} arrivalDelay={arrival(event.id)} revealedHeight={seenReply.current &&
+                  matchesReply(event, seenReply.current.preview) ? seenReply.current.height : undefined} />}
+            </Fragment>;
+          })}
+          {preview && <ReplyPreview key={`preview/${preview.id}`} preview={preview} role={role} progressive={!reducedMotion}
+            onBodyReveal={height => { if (seenReply.current?.preview.id === preview.id) seenReply.current.height = height; }} />}
+        </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}
+      </div>
     </motion.div>
     <div className="grid shrink-0 gap-1 border-t border-[var(--line-soft)] px-2 py-2 sm:px-3">
       {error && <p className="text-danger" role="alert">{error}</p>}

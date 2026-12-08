@@ -36,9 +36,9 @@ export type ConversationEvent = { id: string; role: Role; at: string } & (
 );
 export type ModelRequest = { index: number; requested_max_tokens?: number; input_tokens?: number; output_tokens?: number;
   reasoning_tokens?: number; stop_reason?: string; outcome: string; elapsed_ms: number; request_bytes?: number;
-  request_limit_bytes?: number; request_bytes_incomplete?: boolean };
+  request_limit_bytes?: number; request_bytes_incomplete?: boolean; reasoning?: string };
 export type TimelineEvent = ConversationEvent & { work_id: string };
-export type LiveReply = { id: string; work_id: string; at: string; text: string; thinking: boolean };
+export type LiveReply = { id: string; work_id: string; at: string; text: string; thinking: boolean; reasoning?: string };
 export type RoleTimeline = { events: TimelineEvent[]; older_before: string | null; preview?: LiveReply;
   live: { work_id: string; state: ChatState } | null;
   works: Record<string, { kind: string; status: string; as_of: string }> };
@@ -47,6 +47,10 @@ export function roleTimeline(group: string, role: Role, work: string | null, sig
   if (work) query.set('work', work);
   if (before) query.set('before', before);
   return getData<RoleTimeline>(`${base}/${encodeURIComponent(group)}/timeline/${role}${query.size ? '?' + query : ''}`, signal);
+}
+export function openRoleReply(group: string, role: Role, work: string | null) {
+  const query = work ? `?work=${encodeURIComponent(work)}` : '';
+  return new EventSource(`${base}/${encodeURIComponent(group)}/timeline/${role}/live${query}`);
 }
 export type PromptBudget = { stage: string; prompt_chars: number; limit_chars: number };
 export function describePromptBudget({ stage, prompt_chars, limit_chars }: PromptBudget) {

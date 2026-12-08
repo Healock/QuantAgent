@@ -58,7 +58,7 @@ function Console({ dark, toggleTheme }: { dark: boolean; toggleTheme: () => void
   const release = useSystemVersion();
 
   return (
-    <div className="qa-console grid h-dvh grid-rows-[minmax(0,1fr)_auto]">
+    <div className="qa-console h-dvh">
       <Layout items={items} active={active} name="QuantAgent" homeHref="/"
         open={open} setOpen={setOpen} isDark={dark} toggleTheme={toggleTheme}
         brand={<Link className="nw-brand qa-brand" to="/" onClick={() => { if (window.matchMedia(navBreakpoint).matches) setOpen(false); }}>

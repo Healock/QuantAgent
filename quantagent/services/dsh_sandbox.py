@@ -22,7 +22,7 @@ from quantagent.services.agent_group_contract import GroupError, digest
 from quantagent.services.agent_group_tool_errors import ToolRejection, invalid_arguments
 from quantagent.services.agent_tool_mcp import DSH_MCP_TOOLS, mount_mcp
 from quantagent.services.deepseek_harness import DeepSeekHarness, Role
-from quantagent.services.dsh_live_reply import clear_reply, public_text, start_reply, thinking_event
+from quantagent.services.dsh_live_reply import clear_reply, start_reply
 from quantagent.services.dsh_model_metrics import ModelRequestMetrics, ModelSSEMetrics
 from quantagent.services.secret_box import decrypt_secret
 
@@ -138,11 +138,11 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
     lock = asyncio.Lock()
     remaining = 10
 
-    async def record_request(metrics, started, outcome):
+    async def record_request(metrics, started, outcome, reasoning=""):
         elapsed = round((monotonic() - started) * 1000)
         on_finished(metrics, elapsed, outcome)
         if persist_metrics:
-            await persist_metrics(metrics, elapsed, outcome)
+            await persist_metrics(metrics, elapsed, outcome, reasoning)
 
     async def forward(request):
         if request.query_string != target.query or request.path != target.path:
@@ -184,14 +184,11 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
         scope = reply_scope()
         preview = None
 
-        def append_public_text(event):
+        def update_preview(event):
             if preview:
-                if thinking_event(target.protocol, event):
-                    preview.thinking = True
-                for text in public_text(target.protocol, event):
-                    preview.append(text)
+                preview.feed(target.protocol, event)
 
-        meter = ModelSSEMetrics(target.protocol, metrics, append_public_text)
+        meter = ModelSSEMetrics(target.protocol, metrics, update_preview)
         outcome = "DSH_MODEL_STREAM_INTERRUPTED"
         on_request(metrics)
         try:
@@ -248,9 +245,12 @@ def broker_app(target: Destination, key: str, client: httpx.AsyncClient,
                     return output
                 return web.json_response({"error": {"message": "Model endpoint unavailable"}}, status=502)
         finally:
-            if preview and (outcome != "forwarded" or not preview.text):
-                clear_reply(scope, preview)
-            await record_request(metrics, started, outcome)
+            reasoning = preview.visible_reasoning(key) if preview else ""
+            try:
+                await record_request(metrics, started, outcome, reasoning)
+            finally:
+                if preview and (outcome != "forwarded" or not preview.text):
+                    clear_reply(scope, preview)
 
     if tools:
         async def workspace(request):
@@ -340,13 +340,16 @@ async def role_sandbox(group_id: UUID, role: Role, route: dict, system: str, evi
                          group_id, harness.model_work_id if harness else None, role.value, target.protocol,
                          outcome, elapsed, json.dumps(metrics.fields(), separators=(",", ":")))
 
-            async def persist(metrics, elapsed, outcome):
+            async def persist(metrics, elapsed, outcome, reasoning):
                 work_id = harness.model_work_id if harness else None
                 if work_id is None:
                     return
+                data = {**metrics.fields(), "elapsed_ms": elapsed, "outcome": outcome}
+                if reasoning:
+                    data["reasoning"] = reasoning
                 try:
                     await AgentGroupConversationEvent.create(group_id=group_id, meeting_id=work_id, role=role.value,
-                        kind="model_request", data={**metrics.fields(), "elapsed_ms": elapsed, "outcome": outcome})
+                        kind="model_request", data=data)
                 except Exception:
                     log.warning("Could not save DSH model request group=%s work=%s role=%s", group_id, work_id, role.value)
 

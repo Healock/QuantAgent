@@ -28,8 +28,8 @@ export type ArchitectureOption = { id: string; name: string; status: 'pending_wo
 export type ConversationEvent = { id: string; role: Role; at: string } & (
   | { kind: 'message'; data: { text: string } }
   | { kind: 'user_message'; data: { text: string; status: 'queued' | 'accepted' | 'answered' | 'failed' } }
-  | { kind: 'tool_call'; data: { name: string } }
-  | { kind: 'tool_result'; data: { text: string; failed: boolean } }
+  | { kind: 'tool_call'; data: { name: string; call_id?: string } }
+  | { kind: 'tool_result'; data: { text: string; failed: boolean; call_id?: string } }
   | { kind: 'model_request'; data: ModelRequest }
   | { kind: 'status'; data: { status: 'running' | 'idle' | 'failed'; reason?: string; diagnostic?: TurnDiagnostic; initial_complete?: boolean } }
   | { kind: 'status'; data: { status: 'retrying'; reason: string; attempt: number; max_attempts: number } }

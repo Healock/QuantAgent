@@ -119,12 +119,18 @@ const modelStops: Record<string, string> = { stop: '正常结束', tool_call: '�
   filtered: '供应商中止内容', other: '其他停止原因' };
 const tokenCount = (value: number) => `${value.toLocaleString('zh-CN')} tokens`;
 
-function Event({ event }: { event: ConversationEvent }) {
+function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay?: number }) {
+  const [delay] = useState(arrivalDelay);
+  const entrance = {
+    initial: delay === undefined ? false as const : { opacity: 0.25 },
+    animate: { opacity: 1 },
+    transition: { duration: 0.2, delay, ease: 'easeOut' as const },
+  };
   const displayTime = useDisplayTime();
   const time = <time className="qa-muted text-xs tabular-nums" dateTime={event.at}>{displayTime(event.at, 'clock')}</time>;
   if (event.kind === 'message' || event.kind === 'user_message') {
     const own = event.kind === 'user_message';
-    return <li className={`nw-message flex max-w-full flex-col items-start gap-1 sm:max-w-[86%] ${own ? 'self-end' : 'self-start'}`}>
+    return <motion.li {...entrance} className={`nw-message flex max-w-full flex-col items-start gap-1 sm:max-w-[86%] ${own ? 'self-end' : 'self-start'}`}>
       <div data-nw-ui className={`nw-message-content w-full rounded-lg ${own ? 'is-self' : ''}`}>
         <div className="flex flex-wrap items-center gap-x-3 px-3 pt-2 text-xs">
           <span className="font-bold text-[var(--ink)]">{own ? '你' : roleNames[event.role]}</span>
@@ -135,14 +141,14 @@ function Event({ event }: { event: ConversationEvent }) {
         </div>
         <ConversationReply text={event.data.text} role={own ? undefined : event.role} />
       </div>
-    </li>;
+    </motion.li>;
   }
   const toolStyle = 'inline-flex max-w-full flex-wrap items-center gap-x-1.5 rounded-md border border-[var(--line-soft)] bg-[var(--mauve-3)] px-2 py-1 text-xs';
   if (event.kind === 'model_request') {
     const { index, elapsed_ms, requested_max_tokens, input_tokens, output_tokens, reasoning_tokens, stop_reason, outcome,
       request_bytes, request_limit_bytes, request_bytes_incomplete } = event.data;
     const stop = outcome === 'forwarded' ? modelStops[stop_reason ?? ''] ?? '未返回停止原因' : reasons[outcome] ?? '请求中断';
-    return <li><details className="group">
+    return <motion.li {...entrance}><details className="group">
       <summary className={`${toolStyle} cursor-pointer select-none [&::-webkit-details-marker]:hidden`}>
         <span>模型请求 #{index} · {stop} · {(elapsed_ms / 1000).toFixed(2)} 秒</span>{time}
         <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
@@ -157,28 +163,28 @@ function Event({ event }: { event: ConversationEvent }) {
           <div>推理用量：{reasoning_tokens === undefined ? '未返回' : tokenCount(reasoning_tokens)}</div>
         </>}
       </div>
-    </details></li>;
+    </details></motion.li>;
   }
-  if (event.kind === 'status' && event.data.status === 'failed' && event.data.reason) return <li>
+  if (event.kind === 'status' && event.data.status === 'failed' && event.data.reason) return <motion.li {...entrance}>
     <FailureNotice failures={[roleFailure(event.role, event.data.reason, event.data.initial_complete, event.data.diagnostic)]} />
-  </li>;
-  if (event.kind === 'status' && event.data.status === 'retrying') return <li><div className={toolStyle}>
+  </motion.li>;
+  if (event.kind === 'status' && event.data.status === 'retrying') return <motion.li {...entrance}><div className={toolStyle}>
     <span>第 {event.data.attempt}/{event.data.max_attempts} 次尝试 · {Object.hasOwn(reasons, event.data.reason)
       ? reasons[event.data.reason] : '上一次未完成，正在重试。'}</span>{time}
-  </div></li>;
-  if (event.kind === 'tool_call') return <li><div className={toolStyle}>
+  </div></motion.li>;
+  if (event.kind === 'tool_call') return <motion.li {...entrance}><div className={toolStyle}>
     <TerminalRounded className="!size-4 text-[var(--plum-11)]" aria-hidden="true" />
     <span className="font-mono [overflow-wrap:anywhere]">调用工具 · {event.data.name}</span>{time}
-  </div></li>;
+  </div></motion.li>;
   const suppliedFile = event.kind === 'tool_result' && !event.data.failed &&
     /^<path>(?:[^<>\r\n]*\/)?(evidence|review)\.json<\/path>/.exec(event.data.text)?.[1];
   if (suppliedFile) {
-    return <li><div className={toolStyle}>
+    return <motion.li {...entrance}><div className={toolStyle}>
       <CheckCircleOutlineRounded className="!size-4 text-[var(--jade-11)]" aria-hidden="true" />
       <span>{suppliedFile === 'review' ? '已读取评审材料' : '已读取本轮证据'}</span>{time}
-    </div></li>;
+    </div></motion.li>;
   }
-  if (event.kind === 'tool_result') return <li><details className="group">
+  if (event.kind === 'tool_result') return <motion.li {...entrance}><details className="group">
     <summary className={`${toolStyle} cursor-pointer select-none [&::-webkit-details-marker]:hidden`}>
       {event.data.failed ? <ErrorOutlineRounded className="!size-4 text-danger" aria-hidden="true" /> :
         <CheckCircleOutlineRounded className="!size-4 text-[var(--jade-11)]" aria-hidden="true" />}
@@ -186,7 +192,7 @@ function Event({ event }: { event: ConversationEvent }) {
       <ChevronRightRounded className="!size-4 group-open:rotate-90" aria-hidden="true" />
     </summary>
     {event.data.text && <pre className="mt-1 max-h-48 overflow-auto rounded-md bg-[var(--mauve-3)] px-3 py-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{event.data.text}</pre>}
-  </details></li>;
+  </details></motion.li>;
   return null;
 }
 
@@ -197,9 +203,13 @@ function loadRoleTimeline(key: string, signal: AbortSignal) {
   return roleTimeline(group, role as Role, work || null, signal);
 }
 
+function compareEventIds(a: string, b: string) {
+  return a.length - b.length || a.localeCompare(b);
+}
+
 function mergeEvents(...pages: TimelineEvent[][]) {
   return [...new Map(pages.flat().map(event => [event.id, event])).values()]
-    .sort((a, b) => a.id.length - b.id.length || a.id.localeCompare(b.id));
+    .sort((a, b) => compareEventIds(a.id, b.id));
 }
 
 function RoleActivityIcon() {
@@ -225,6 +235,11 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const readingPosition = useRef(0);
   const reducedMotion = useReducedMotion();
   const newest = live.data;
+  const previousTimeline = useRef<{ active: boolean; snapshot?: RoleTimeline; catchingUp: boolean }>({ active, catchingUp: false });
+  const previous = previousTimeline.current;
+  const animateArrivals = active && previous.active && !previous.catchingUp && previous.snapshot !== undefined && !reducedMotion;
+  const previousTail = previous.snapshot?.events.at(-1)?.id;
+  let arrivalIndex = 0;
   const events = older ? mergeEvents(older.events, newest?.events ?? []) : newest?.events ?? [];
   const works = { ...older?.works, ...newest?.works };
   const tail = newest?.events ?? [];
@@ -238,6 +253,13 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const canSendLive = liveChat && (liveChat.state === 'waiting' || liveChat.state === 'ready');
   const available = canSendLive || direct && liveChat?.state !== 'busy';
   const cursor = older ? older.older_before : newest?.older_before;
+
+  useLayoutEffect(() => {
+    const previous = previousTimeline.current;
+    // The first refresh after switching tabs can contain events from when the tab was hidden.
+    const catchingUp = active && (!previous.active || (previous.catchingUp && previous.snapshot === newest));
+    previousTimeline.current = { active, snapshot: newest, catchingUp };
+  }, [active, newest]);
 
   useEffect(() => () => historyRequest.current?.abort(), []);
   // Keep events that roll off the latest page while the user is browsing older history.
@@ -326,13 +348,16 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
       </Button></div>}
       {historyError && <p className="text-danger text-xs" role="alert">{historyError}</p>}
       {messages.length ? <ol className="flex min-w-0 flex-col gap-2 p-0">
-        {messages.map((event, index) => <Fragment key={event.id}>
-          {!work && messages[index - 1]?.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
-            <Link className="qa-link" to={workPath(groupId, event.work_id, role)}>{workLabels[works[event.work_id]?.kind ?? 'meeting'] ?? '会话'}</Link>
-            <time dateTime={works[event.work_id]?.as_of ?? event.at}>{displayTime(works[event.work_id]?.as_of ?? event.at)}</time>
-          </li>}
-          <Event event={event} />
-        </Fragment>)}
+        {messages.map((event, index) => {
+          const arrived = animateArrivals && (!previousTail || compareEventIds(event.id, previousTail) > 0);
+          return <Fragment key={event.id}>
+            {!work && messages[index - 1]?.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
+              <Link className="qa-link" to={workPath(groupId, event.work_id, role)}>{workLabels[works[event.work_id]?.kind ?? 'meeting'] ?? '会话'}</Link>
+              <time dateTime={works[event.work_id]?.as_of ?? event.at}>{displayTime(works[event.work_id]?.as_of ?? event.at)}</time>
+            </li>}
+            <Event event={event} arrivalDelay={arrived ? Math.min(arrivalIndex++ * 0.045, 0.18) : undefined} />
+          </Fragment>;
+        })}
       </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}
     </motion.div>
     <div className="grid shrink-0 gap-1 border-t border-[var(--line-soft)] px-2 py-2 sm:px-3">

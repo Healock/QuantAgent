@@ -942,12 +942,64 @@ def exercise(url):
         expect(beta.get_by_role("region", name="研究证据").get_by_text("截点之后")).to_be_visible()
         assert beta.evaluate("document.documentElement.scrollWidth === window.innerWidth")
         beta.close()
+        exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows)
         exercise_model_settings(browser, url, fixture, errors)
         exercise_system_logs(browser, url, fixture, errors)
         exercise_login(browser, url, errors)
         assert not errors, errors
         assert not unexpected, unexpected
         browser.close()
+
+
+def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows):
+    def message(index, role="researcher"):
+        return {"id": str(index), "role": role, "at": "2026-12-05T00:00:05Z", "kind": "message",
+                "data": {"text": f"淡入测试 {index}"}}
+
+    conversation_rows[:] = [message(index) for index in range(1, 82)] + [message(82, "reviewer")]
+    for preference, index in [("no-preference", 83), ("reduce", 86)]:
+        page = browser.new_page(reduced_motion=preference)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", fixture)
+        page.add_init_script("""(() => {
+            window.arrivals = {};
+            const item = 'div[aria-label$="消息记录"] > ol > li';
+            new MutationObserver(records => {
+                for (const record of records) {
+                    const nodes = record.type === 'attributes' ? [record.target] : [...record.addedNodes];
+                    for (const node of nodes) if (node instanceof HTMLElement) {
+                        for (const row of [node, ...node.querySelectorAll('li')]) {
+                            if (!row.matches(item)) continue;
+                            const label = row.textContent.match(/淡入测试 [0-9]+|调用工具 · fade-check/)?.[0];
+                            if (!label) continue;
+                            (window.arrivals[label] ??= []).push(Number(getComputedStyle(row).opacity));
+                        }
+                    }
+                }
+            }).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['style']});
+        })();""")
+        page.goto(f"{url}/groups/group-1")
+        log = page.get_by_label("研究员消息记录")
+        expect(log.get_by_text("淡入测试 81", exact=True)).to_be_visible()
+        log.get_by_role("button", name="加载更早消息").click()
+        expect(log.get_by_text("淡入测试 1", exact=True)).to_be_attached()
+        conversation_rows.append(message(index))
+        if preference == "no-preference":
+            conversation_rows.append({**message(84), "kind": "tool_call", "data": {"name": "fade-check"}})
+            expect(log.get_by_text("调用工具 · fade-check", exact=True)).to_be_attached()
+            for label in ("淡入测试 83", "调用工具 · fade-check"):
+                page.wait_for_function("label => window.arrivals[label]?.includes(1)", arg=label)
+                assert page.evaluate("label => window.arrivals[label][0] < 1", label)
+            conversation_rows.append(message(85, "reviewer"))
+            page.get_by_role("tab", name="独立复核员", exact=True).click()
+            expect(page.get_by_text("淡入测试 85", exact=True)).to_be_visible()
+            assert page.evaluate("window.arrivals['淡入测试 85']?.every(value => value === 1)")
+        else:
+            expect(log.get_by_text("淡入测试 86", exact=True)).to_be_visible()
+            assert page.evaluate("window.arrivals['淡入测试 86']?.every(value => value === 1)")
+        for label in ("淡入测试 81", "淡入测试 1"):
+            assert page.evaluate("label => window.arrivals[label]?.every(value => value === 1)", label)
+        page.close()
 
 
 def exercise_model_settings(browser, url, fallback, errors):

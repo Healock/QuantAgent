@@ -985,7 +985,7 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             };
             window.publishReply = payload => window.replyStreams['/api/agent-groups/group-1/timeline/researcher/live']
                 .onmessage({data: JSON.stringify(payload)});
-            const item = 'div[aria-label$="消息记录"] > ol > li.nw-message, .nw-message details > summary, ul[aria-label="工具执行"] > li, ul[aria-label="工具执行"] > li > div:last-child';
+            const item = 'div[aria-label$="消息记录"] > div > ol > li.nw-message, .nw-message details > summary, ul[aria-label="工具执行"] > li, ul[aria-label="工具执行"] > li > div:last-child';
             new MutationObserver(records => {
                 for (const record of records) {
                     const nodes = record.type === 'attributes' ? [record.target] : [...record.addedNodes];
@@ -1038,33 +1038,63 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             assert page.evaluate("window.arrivals['工具执行失败'].some(value => value < 0.2)")
             tools.filter(has_text="qa_market").get_by_text("工具执行失败", exact=True).click()
             expect(card.get_by_text("行情工具的错误详情", exact=True)).to_be_visible()
-            draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:06Z", "text": "", "thinking": True, "reasoning": "先检查波动"}
-            page.evaluate("draft => window.publishReply(draft)", draft)
-            preview = log.get_by_label("实时回复")
-            expect(preview.get_by_text("思考中", exact=True)).to_be_visible()
-            thought = preview.get_by_label("思考过程")
-            expect(thought).to_contain_text("先检查波动")
-            draft["reasoning"] += "，再核对成交量和价格，并确认使用的是已经收盘的数据。"
+            log.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+            page.wait_for_function("""() => {
+                const log = document.querySelector('[aria-label="研究员消息记录"]');
+                return log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+            }""")
+            draft = {"id": "reply-1", "work_id": "test-meeting", "at": "2026-12-05T00:00:05Z", "text": "", "thinking": True,
+                     "reasoning": "先检查波动\n" + "核对成交量与价格走势。" * 120}
             page.evaluate("""draft => {
+                const log = document.querySelector('[aria-label="研究员消息记录"]');
                 window.replyFrames = [];
-                const thought = document.querySelector('[aria-label="实时回复"] [aria-label="思考过程"]');
+                window.recordReplyFrames = true;
                 const sample = () => {
-                    window.replyFrames.push([thought.textContent, [...thought.querySelectorAll('span')]
-                        .some(el => Number(getComputedStyle(el).opacity) < .9)]);
-                    if (!thought.textContent.endsWith(draft.reasoning)) requestAnimationFrame(sample);
+                    const lines = log.querySelector('[aria-label="实时回复"] [data-qa-line-reveal]');
+                    if (lines) window.replyFrames.push({height: lines.clientHeight, full: lines.firstElementChild.offsetHeight,
+                        mask: lines.firstElementChild.style.maskImage, top: log.scrollTop});
+                    if (window.recordReplyFrames) requestAnimationFrame(sample);
                 };
                 requestAnimationFrame(sample);
                 window.publishReply(draft);
             }""", draft)
-            expect(thought).to_contain_text(draft["reasoning"])
-            assert page.evaluate("""full => window.replyFrames.some(([text, fading]) =>
-                fading && text.includes('再核对') && !text.endsWith(full))""", draft["reasoning"])
-            draft.update(text="我先核对 **行情**", thinking=False)
+            preview = log.get_by_label("实时回复")
+            expect(preview.get_by_text("思考中", exact=True)).to_be_visible()
+            thought = preview.get_by_label("思考过程")
+            expect(thought).to_contain_text("先检查波动")
+            page.wait_for_function("""() => {
+                const frames = window.replyFrames;
+                const partial = frames.filter(frame => frame.height > 0 && frame.height < frame.full && frame.mask);
+                return new Set(partial.map(frame => frame.height)).size >= 3 &&
+                    new Set(partial.map(frame => frame.top)).size >= 6;
+            }""")
+            page.evaluate("window.recordReplyFrames = false")
+            # Scrolling away from the latest line cancels automatic following.
+            log.hover()
+            page.mouse.wheel(0, -450)
+            page.wait_for_function("""() => {
+                const log = document.querySelector('[aria-label="研究员消息记录"]');
+                return log.scrollHeight - log.clientHeight - log.scrollTop > 180;
+            }""")
+            paused_top = log.evaluate("el => el.scrollTop")
+            draft.update(text="我先核对 **行情**\n\n" + "\n".join(f"- 风险检查 {i}" for i in range(18)), thinking=False)
             page.evaluate("draft => window.publishReply(draft)", draft)
-            expect(preview.locator("strong").get_by_text("行情", exact=True)).to_be_visible()
-            draft["text"] += "，然后复查新闻。"
-            page.evaluate("draft => window.publishReply(draft)", draft)
-            expect(preview).to_contain_text("我先核对 行情，然后复查新闻。")
+            body_lines = preview.locator('[data-qa-line-reveal]').last
+            expect(preview.locator("strong").get_by_text("行情", exact=True)).to_be_attached()
+            page.wait_for_function("""() => {
+                const lines = [...document.querySelectorAll('[aria-label="实时回复"] [data-qa-line-reveal]')].at(-1);
+                return lines.clientHeight > 20 && lines.clientHeight < lines.firstElementChild.offsetHeight &&
+                    !!lines.firstElementChild.style.maskImage;
+            }""")
+            assert abs(log.evaluate("el => el.scrollTop") - paused_top) < 3
+            log.evaluate("el => { el.scrollTop = el.scrollHeight; }")
+            page.wait_for_function("""() => {
+                const log = document.querySelector('[aria-label="研究员消息记录"]');
+                const lines = [...log.querySelectorAll('[aria-label="实时回复"] [data-qa-line-reveal]')].at(-1);
+                return lines.clientHeight === lines.firstElementChild.offsetHeight &&
+                    log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+            }""")
+            rendered_height = body_lines.evaluate("el => el.clientHeight")
             conversation_rows.extend([
                 {**message(91), "kind": "model_request", "data": {"index": 8, "outcome": "forwarded",
                     "stop_reason": "stop", "elapsed_ms": 1250, "reasoning": draft["reasoning"]}},
@@ -1073,6 +1103,8 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             ])
             page.evaluate("window.publishReply(null)")
             expect(preview).to_have_count(0)
+            final_lines = log.locator('ol > li').filter(has_text="风险检查 17").locator('[data-qa-line-reveal]')
+            assert final_lines.evaluate("el => el.clientHeight") >= rendered_height - 12
             expect(log.get_by_role("cell", name="2%")).to_be_visible()
             expect(log.get_by_role("listitem").filter(has_text="检查成交量").last).to_be_visible()
             log.get_by_text("模型请求 #8", exact=False).click()
@@ -1087,6 +1119,10 @@ def exercise_conversation_arrivals(browser, url, fixture, errors, conversation_r
             assert page.evaluate("window.arrivals['淡入测试 86']?.every(value => value === 1)")
             expect(log.get_by_text("调用工具 · fade-check", exact=True)).to_be_visible()
             assert page.evaluate("window.arrivals['调用工具 · fade-check']?.every(value => value === 1)")
+            page.evaluate("""() => window.publishReply({id: 'reduced', work_id: 'test-meeting', at: '2026-12-05T00:00:06Z',
+                text: '**直接显示**', thinking: false, reasoning: '思考文本'})""")
+            expect(log.get_by_label("实时回复").get_by_text("直接显示", exact=True)).to_be_visible()
+            expect(log.get_by_label("实时回复").locator('[data-qa-line-reveal]')).to_have_count(0)
         for label in ("淡入测试 81", "淡入测试 1"):
             assert page.evaluate("label => window.arrivals[label]?.every(value => value === 1)", label)
         page.close()

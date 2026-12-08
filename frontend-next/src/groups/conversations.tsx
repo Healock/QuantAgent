@@ -14,6 +14,7 @@ import { activityPhaseLabel, isActivityRunning, useActivities } from '../system/
 import { useResource } from '../useResource';
 import { QueryFeedback } from '../workspace';
 import { ConversationReply } from './conversation-reply';
+import { LineReveal } from './line-reveal';
 import { conversationRows, type Execution, type ToolExecution } from './conversation-execution';
 import { conversation, describePromptBudget, openRoleReply, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type LiveReply, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
 
@@ -131,13 +132,18 @@ function useEntrance(arrivalDelay?: number, offset = 0) {
   };
 }
 
-function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay?: number }) {
-  const entrance = useEntrance(arrivalDelay);
+function Event({ event, arrivalDelay, revealedHeight }: {
+  event: ConversationEvent; arrivalDelay?: number; revealedHeight?: number;
+}) {
+  const [progressive] = useState(event.kind === 'message' && arrivalDelay !== undefined);
+  const [initialHeight] = useState(revealedHeight);
+  const entrance = useEntrance(initialHeight ? undefined : arrivalDelay);
   const displayTime = useDisplayTime();
   const time = <time className="qa-muted text-xs tabular-nums" dateTime={event.at}>{displayTime(event.at, 'clock')}</time>;
   if (event.kind === 'message' || event.kind === 'user_message') {
     const own = event.kind === 'user_message';
-    return <motion.li {...entrance} className={`nw-message flex max-w-full flex-col items-start gap-1 sm:max-w-[86%] ${own ? 'self-end' : 'self-start'}`}>
+    const reply = <ConversationReply text={event.data.text} role={own ? undefined : event.role} own={own} />;
+    return <motion.li {...entrance} className={`nw-message flex max-w-full flex-col items-start gap-1 sm:max-w-[86%] ${own ? 'self-end' : 'self-start'} ${progressive ? 'w-full' : ''}`}>
       <div data-nw-ui className={`nw-message-content w-full rounded-lg ${own ? 'is-self' : ''}`}>
         <div className="flex flex-wrap items-center gap-x-3 px-3 pt-2 text-xs">
           <span className="font-bold text-[var(--ink)]">{own ? '你' : roleNames[event.role]}</span>
@@ -146,7 +152,7 @@ function Event({ event, arrivalDelay }: { event: ConversationEvent; arrivalDelay
           </span>}
           <span className="ml-auto">{time}</span>
         </div>
-        <ConversationReply text={event.data.text} role={own ? undefined : event.role} own={own} />
+        {progressive ? <LineReveal initialHeight={initialHeight}>{reply}</LineReveal> : reply}
       </div>
     </motion.li>;
   }
@@ -240,37 +246,16 @@ function ExecutionRow({ execution, arrival }: { execution: Execution; arrival: A
   </li>;
 }
 
-function AnimatedReasoning({ text, onAdvance }: { text: string; onAdvance: () => void }) {
-  const reducedMotion = useReducedMotion();
-  const [cursor, setCursor] = useState(0);
-  const [fragments, setFragments] = useState<{ start: number; text: string }[]>([]);
-  useEffect(() => {
-    if (reducedMotion || cursor >= text.length) return;
-    const timer = window.setTimeout(() => {
-      // Drain a large upstream batch in a few frames while keeping the newest fragments independent.
-      let end = Math.min(text.length, cursor + Math.max(3, Math.ceil((text.length - cursor) / 4)));
-      if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end++;
-      setFragments(previous => [...previous.slice(-3), { start: cursor, text: text.slice(cursor, end) }]);
-      setCursor(end);
-    }, 55);
-    return () => window.clearTimeout(timer);
-  }, [text, cursor, reducedMotion]);
-  useLayoutEffect(onAdvance, [cursor, reducedMotion, text, onAdvance]);
-  if (reducedMotion || cursor > text.length) return <>{text}</>;
-  return <>{text.slice(0, fragments[0]?.start ?? 0)}{fragments.map(part => <motion.span key={part.start}
-    initial={{ opacity: 0.15 }} animate={{ opacity: 1 }} transition={{ duration: 0.16, ease: 'easeOut' }}>
-    {part.text}
-  </motion.span>)}</>;
-}
-
-function ReasoningText({ text, onAdvance }: { text: string; onAdvance?: () => void }) {
+function ReasoningText({ text, progressive }: { text: string; progressive?: boolean }) {
   return <section className="qa-muted whitespace-pre-wrap border-s-2 border-[var(--line-soft)] ps-2 text-xs [overflow-wrap:anywhere]" aria-label="思考过程">
-    <div className="mb-1 font-semibold">思考过程</div>{onAdvance ? <AnimatedReasoning text={text} onAdvance={onAdvance} /> : text}
+    <div className="mb-1 font-semibold">思考过程</div>{progressive ? <LineReveal>{text}</LineReveal> : text}
   </section>;
 }
 
-function ReplyPreview({ preview, role, onAdvance }: { preview: LiveReply; role: Role; onAdvance: () => void }) {
-  return <li className="nw-message min-w-0 max-w-full self-start sm:max-w-[86%]">
+function ReplyPreview({ preview, role, onBodyReveal, progressive }: {
+  preview: LiveReply; role: Role; onBodyReveal: (height: number) => void; progressive: boolean;
+}) {
+  return <li className="nw-message w-full min-w-0 max-w-full self-start sm:max-w-[86%]">
     <div data-nw-ui className="nw-message-content rounded-lg" aria-label="实时回复">
       <div className="flex flex-wrap items-center gap-x-2 px-3 pt-2 text-xs">
         <span className="font-bold text-[var(--ink)]">{roleNames[role]}</span>
@@ -279,10 +264,18 @@ function ReplyPreview({ preview, role, onAdvance }: { preview: LiveReply; role: 
         </span>
         <ExecutionTime at={preview.at} />
       </div>
-      {preview.reasoning && <div className="px-3 py-2"><ReasoningText text={preview.reasoning} onAdvance={onAdvance} /></div>}
-      {preview.text ? <ConversationReply text={preview.text} /> : !preview.reasoning && <div className="h-2" />}
+      {preview.reasoning && <div className="px-3 py-2"><ReasoningText text={preview.reasoning} progressive={progressive} /></div>}
+      {preview.text ? (progressive ? <LineReveal onReveal={onBodyReveal}><ConversationReply text={preview.text} /></LineReveal> :
+        <ConversationReply text={preview.text} />) : !preview.reasoning && <div className="h-2" />}
     </div>
   </li>;
+}
+
+type SeenReply = { preview: LiveReply; height: number };
+
+function matchesReply(event: TimelineEvent, preview?: LiveReply | null) {
+  return !!preview?.text && event.kind === 'message' && event.work_id === preview.work_id &&
+    Date.parse(event.at) >= Date.parse(preview.at) && event.data.text.trimStart().startsWith(preview.text.trim());
 }
 
 const chatLabels: Record<ChatState, string> = { waiting: '正式判断中 · 可留言', ready: '在线', busy: '等待回复', closed: '会话已关闭' };
@@ -318,10 +311,14 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const timeline = useRef<HTMLDivElement>(null);
+  const logContent = useRef<HTMLDivElement>(null);
   const historyRequest = useRef<AbortController>();
   const prependPosition = useRef<{ height: number; top: number }>();
   const followNewest = useRef(true);
   const readingPosition = useRef(0);
+  const scrollFrame = useRef(0);
+  const writtenTop = useRef<number>();
+  const seenReply = useRef<SeenReply>();
   const reducedMotion = useReducedMotion();
   const newest = live.data;
   const [streamPreview, setStreamPreview] = useState<LiveReply | null>();
@@ -331,20 +328,61 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
     if (!active) return;
     const stream = openRoleReply(groupId, role, work);
     let previous: LiveReply | null = null;
+    let finishTimer: number | undefined;
     stream.onmessage = event => {
       const next: LiveReply | null = JSON.parse(event.data);
-      setStreamPreview(next);
+      window.clearTimeout(finishTimer);
+      // Keep the visible body in place while loading its saved replacement.
+      if (next || !previous?.text) setStreamPreview(next);
+      else finishTimer = window.setTimeout(() => setStreamPreview(null), 750);
       if (previous && previous.id !== next?.id) refreshTimeline.current();
       previous = next;
     };
-    stream.onerror = () => setStreamPreview(undefined);
-    return () => { stream.close(); setStreamPreview(undefined); };
+    stream.onerror = () => {
+      window.clearTimeout(finishTimer);
+      setStreamPreview(undefined);
+    };
+    return () => { window.clearTimeout(finishTimer); stream.close(); setStreamPreview(undefined); };
   }, [active, groupId, role, work]);
-  const preview = streamPreview === undefined ? newest?.preview : streamPreview;
-  const followPreview = useCallback(() => {
+  const candidatePreview = streamPreview === undefined ? newest?.preview : streamPreview;
+  const tail = newest?.events ?? [];
+  const preview = candidatePreview && !tail.some(event => matchesReply(event, candidatePreview)) ? candidatePreview : undefined;
+  useLayoutEffect(() => {
+    if (preview?.text && seenReply.current?.preview.id !== preview.id) seenReply.current = { preview, height: 0 };
+    else if (preview?.text && seenReply.current) seenReply.current.preview = preview;
+  }, [preview]);
+
+  const stopFollowing = useCallback(() => {
+    followNewest.current = false;
+    writtenTop.current = undefined;
+    cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = 0;
+  }, []);
+
+  const scrollToLatest = useCallback(() => {
     const log = timeline.current;
-    if (active && log && followNewest.current) log.scrollTop = log.scrollHeight;
-  }, [active]);
+    if (!active || !log || !followNewest.current || scrollFrame.current) return;
+    if (reducedMotion) {
+      log.scrollTop = log.scrollHeight;
+      writtenTop.current = log.scrollTop;
+      return;
+    }
+    let previousTime = performance.now();
+    let position = log.scrollTop;
+    function step(now: number) {
+      scrollFrame.current = 0;
+      if (!log || !followNewest.current) return;
+      const target = log.scrollHeight - log.clientHeight;
+      const distance = target - position;
+      const finished = Math.abs(distance) < 1;
+      position = finished ? target : position + distance * (1 - Math.exp(-(now - previousTime) / 95));
+      previousTime = now;
+      log.scrollTop = position;
+      writtenTop.current = log.scrollTop;
+      if (!finished) scrollFrame.current = requestAnimationFrame(step);
+    }
+    scrollFrame.current = requestAnimationFrame(step);
+  }, [active, reducedMotion]);
   const previousTimeline = useRef<{ active: boolean; snapshot?: RoleTimeline; catchingUp: boolean }>({ active, catchingUp: false });
   const previous = previousTimeline.current;
   const animateArrivals = active && previous.active && !previous.catchingUp && previous.snapshot !== undefined && !reducedMotion;
@@ -357,7 +395,6 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const arrival: Arrival = id => arrivals.get(id);
   const events = older ? mergeEvents(older.events, newest?.events ?? []) : newest?.events ?? [];
   const works = { ...older?.works, ...newest?.works };
-  const tail = newest?.events ?? [];
   const last = tail.at(-1);
   const statusEvent = tail.filter(event => event.work_id === last?.work_id && event.kind === 'status').at(-1);
   const messages = conversationRows(events);
@@ -384,14 +421,33 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
 
   useLayoutEffect(() => {
     const log = timeline.current;
+    const content = logContent.current;
+    if (!active || !log || !content) return;
+    log.scrollTop = followNewest.current ? log.scrollHeight : readingPosition.current;
+    writtenTop.current = log.scrollTop;
+    const observer = new ResizeObserver(scrollToLatest);
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(scrollFrame.current);
+      scrollFrame.current = 0;
+    };
+  }, [active, scrollToLatest]);
+
+  useLayoutEffect(() => {
+    const log = timeline.current;
     if (!active || !log) return;
     if (prependPosition.current) {
       const { height, top } = prependPosition.current;
       readingPosition.current = top + log.scrollHeight - height;
       prependPosition.current = undefined;
-    }
-    log.scrollTop = followNewest.current ? log.scrollHeight : readingPosition.current;
-  }, [active, firstId, latestId, older?.older_before, preview?.id, preview?.text, preview?.reasoning]);
+      log.scrollTop = readingPosition.current;
+      writtenTop.current = log.scrollTop;
+    } else if (previous.snapshot === undefined) {
+      log.scrollTop = log.scrollHeight;
+      writtenTop.current = log.scrollTop;
+    } else scrollToLatest();
+  }, [active, firstId, latestId, older?.older_before, preview?.id, previous.snapshot, scrollToLatest]);
 
   async function loadOlder() {
     if (!cursor || loadingOlder) return;
@@ -403,7 +459,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
       const page = await roleTimeline(groupId, role, work, controller.signal, cursor);
       if (controller.signal.aborted) return;
       if (timeline.current) prependPosition.current = { height: timeline.current.scrollHeight, top: timeline.current.scrollTop };
-      followNewest.current = false;
+      stopFollowing();
       setOlder(previous => ({ ...page, events: mergeEvents(page.events, previous?.events ?? [], newest?.events ?? []),
         works: { ...page.works, ...previous?.works, ...newest?.works } }));
     } catch (cause) {
@@ -447,33 +503,43 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
         {working && <RoleActivityIcon />}{status}
       </div>
     </div>
-    <motion.div ref={timeline} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4" tabIndex={0}
+    <motion.div ref={timeline} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 [overflow-anchor:none] sm:px-4" tabIndex={0}
       initial={false} animate={{ opacity: active || reducedMotion ? 1 : 0.7 }}
       transition={{ duration: active && !reducedMotion ? 0.12 : 0, ease: 'easeOut' }}
-      aria-label={`${roleNames[role]}消息记录`} onScroll={event => {
+      aria-label={`${roleNames[role]}消息记录`}
+      onWheel={event => { if (event.deltaY < 0) stopFollowing(); }}
+      onTouchMove={() => { if (scrollFrame.current) stopFollowing(); }}
+      onScroll={event => {
         if (!active) return;
         const log = event.currentTarget;
         readingPosition.current = log.scrollTop;
-        followNewest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+        const programmatic = Math.abs(log.scrollTop - (writtenTop.current ?? -100)) < 1;
+        if (programmatic || log.clientHeight === 0) return;
+        stopFollowing();
+        followNewest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 28;
       }}>
-      <QueryFeedback {...live} />
-      {cursor && <div className="mb-2 text-center"><Button data-nw-ui size="sm" variant="light" isLoading={loadingOlder} onPress={() => void loadOlder()}>
-        加载更早消息
-      </Button></div>}
-      {historyError && <p className="text-danger text-xs" role="alert">{historyError}</p>}
-      {messages.length || preview ? <ol className="flex min-w-0 flex-col gap-2 p-0">
-        {messages.map(({ event, execution }, index) => {
-          return <Fragment key={event.id}>
-            {!work && messages[index - 1]?.event.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
-              <Link className="qa-link" to={workPath(groupId, event.work_id, role)}>{workLabels[works[event.work_id]?.kind ?? 'meeting'] ?? '会话'}</Link>
-              <time dateTime={works[event.work_id]?.as_of ?? event.at}>{displayTime(works[event.work_id]?.as_of ?? event.at)}</time>
-            </li>}
-            {execution ? <ExecutionRow execution={execution} arrival={arrival} /> :
-              <Event event={event} arrivalDelay={arrival(event.id)} />}
-          </Fragment>;
-        })}
-        {preview && <ReplyPreview key={`preview/${preview.id}`} preview={preview} role={role} onAdvance={followPreview} />}
-      </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}
+      <div ref={logContent}>
+        <QueryFeedback {...live} />
+        {cursor && <div className="mb-2 text-center"><Button data-nw-ui size="sm" variant="light" isLoading={loadingOlder} onPress={() => void loadOlder()}>
+          加载更早消息
+        </Button></div>}
+        {historyError && <p className="text-danger text-xs" role="alert">{historyError}</p>}
+        {messages.length || preview ? <ol className="flex min-w-0 flex-col gap-2 p-0">
+          {messages.map(({ event, execution }, index) => {
+            return <Fragment key={event.id}>
+              {!work && messages[index - 1]?.event.work_id !== event.work_id && <li className="qa-muted flex flex-wrap items-baseline gap-x-2 border-b border-[var(--line-soft)] py-1 text-xs">
+                <Link className="qa-link" to={workPath(groupId, event.work_id, role)}>{workLabels[works[event.work_id]?.kind ?? 'meeting'] ?? '会话'}</Link>
+                <time dateTime={works[event.work_id]?.as_of ?? event.at}>{displayTime(works[event.work_id]?.as_of ?? event.at)}</time>
+              </li>}
+              {execution ? <ExecutionRow execution={execution} arrival={arrival} /> :
+                <Event event={event} arrivalDelay={arrival(event.id)} revealedHeight={seenReply.current &&
+                  matchesReply(event, seenReply.current.preview) ? seenReply.current.height : undefined} />}
+            </Fragment>;
+          })}
+          {preview && <ReplyPreview key={`preview/${preview.id}`} preview={preview} role={role} progressive={!reducedMotion}
+            onBodyReveal={height => { if (seenReply.current?.preview.id === preview.id) seenReply.current.height = height; }} />}
+        </ol> : newest && <div className="grid h-full min-h-16 place-items-center"><p className="qa-muted text-sm">{work ? '该角色在本任务没有过程记录' : '暂无消息'}</p></div>}
+      </div>
     </motion.div>
     <div className="grid shrink-0 gap-1 border-t border-[var(--line-soft)] px-2 py-2 sm:px-3">
       {error && <p className="text-danger" role="alert">{error}</p>}

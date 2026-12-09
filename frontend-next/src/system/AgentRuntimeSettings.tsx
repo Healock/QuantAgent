@@ -28,8 +28,8 @@ type Provider = { id: string; name: string; last_models: string[] };
 const load = (url: string, signal: AbortSignal) => getData<Runtime>(url, signal);
 const loadProviders = (url: string, signal: AbortSignal) => getData<Provider[]>(url, signal);
 const fieldsClass = 'grid gap-3 sm:grid-cols-2';
-// The inset stroke does not add to the footer's 16px inset: 24px − 16px = 8px.
-const runtimeCardClass = 'rounded-3xl !border-0 ring-inset ring-[0.5px] ring-[var(--line-soft)]';
+// The inset stroke keeps the footer inset at 16px, so a 32px card radius pairs with a 16px button radius.
+const runtimeCardClass = 'rounded-[2rem] !border-0 ring-inset ring-[0.5px] ring-[var(--line-soft)]';
 
 function NumberFields<K extends string>({ scope, labels, value }: { scope: string; labels: Record<K, string>; value: Record<NoInfer<K>, number> }) {
   return <div className={fieldsClass}>{(Object.keys(labels) as K[]).map(key => <ConfigInput key={key}
@@ -95,7 +95,7 @@ function RuntimeForm({ value }: { value: Runtime }) {
   }
 
   return <DisplayCard title="Agent 运行配置" className={runtimeCardClass} action={
-    <Button data-nw-ui type="submit" form={formId} color="primary" radius="sm" isLoading={busy} isDisabled={busy}>
+    <Button data-nw-ui type="submit" form={formId} color="primary" className="rounded-2xl" isLoading={busy} isDisabled={busy}>
       保存运行配置
     </Button>
   }>

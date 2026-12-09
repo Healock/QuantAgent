@@ -1607,6 +1607,8 @@ def exercise_login(browser, url, errors):
                 innerRadius: parseFloat(getComputedStyle(button).borderBottomLeftRadius),
             };
         }""")
+        assert corners["innerRadius"] == 16, corners
+        assert corners["outerRadius"] == 32, corners
         for inset in (corners["left"], corners["bottom"]):
             assert abs(corners["outerRadius"] - (inset + corners["innerRadius"])) < 0.1, corners
     page.set_viewport_size({"width": 390, "height": 844})

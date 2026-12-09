@@ -28,7 +28,7 @@ function theme(neutral, accent, success, warning, danger) {
 export default {
   content: [
     fileURLToPath(new URL('./src/**/*.{js,jsx,ts,tsx}', import.meta.url)),
-    fileURLToPath(new URL('./node_modules/@heroui/theme/dist/components/{breadcrumbs,button,card,form,input,listbox,modal,popover,ripple,scroll-shadow,select,spinner,switch,tabs}.js', import.meta.url)),
+    fileURLToPath(new URL('./node_modules/@heroui/theme/dist/components/{breadcrumbs,button,card,form,input,listbox,modal,popover,ripple,scroll-shadow,select,spinner,tabs,toggle}.js', import.meta.url)),
   ],
   darkMode: 'class',
   theme: { extend: { fontFamily: { sans: ['var(--font-family-base)'], mono: ['var(--font-family-mono)'] } } },

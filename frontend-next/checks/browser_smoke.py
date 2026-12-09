@@ -843,7 +843,7 @@ def exercise(url):
         assert source_requests[0]["config"] == {"symbol": "BTC_USDT"}
         page.get_by_role("button", name="编辑 BTC 行情场景").click()
         editor = page.get_by_role("dialog", name="编辑行情源")
-        editor.get_by_text("启用", exact=True).click()
+        editor.get_by_role("switch", name="启用").press("Space")
         editor.get_by_role("button", name="保存").click()
         expect(page.get_by_role("dialog", name="编辑行情源")).to_have_count(0)
         assert source_requests[-1]["enabled"] is False
@@ -1601,7 +1601,25 @@ def exercise_login(browser, url, errors):
     page.get_by_role("option", name="fixture/model").click()
     model.get_by_label("模型实际窗口（token）").fill("128000")
     model.get_by_label("平台使用窗口（token）").fill("96000")
-    model.get_by_text("自动压缩与溢出恢复", exact=True).click()
+    switch = model.get_by_role("switch", name="自动压缩与溢出恢复")
+    switch_card = model.locator('label').filter(has_text="自动压缩与溢出恢复")
+    track = switch_card.locator('span[aria-hidden="true"]')
+    expect(switch).to_be_checked()
+    expect(switch_card).to_have_attribute("data-selected", "true")
+    expect(track).to_have_css("width", "48px")
+    expect(track).to_have_css("height", "28px")
+    selected_bg = track.evaluate("track => getComputedStyle(track).backgroundColor")
+    assert selected_bg == track.evaluate("""track => {
+        const swatch = document.createElement('span');
+        swatch.style.background = 'hsl(var(--heroui-primary))';
+        track.append(swatch);
+        const color = getComputedStyle(swatch).backgroundColor;
+        swatch.remove();
+        return color;
+    }""")
+    switch.press("Space")
+    expect(switch).not_to_be_checked()
+    expect(track).not_to_have_css("background-color", selected_bg)
     form.get_by_role("button", name="保存运行配置").click()
     expect(form.get_by_role("status")).to_contain_text("仅对新运行生效")
     assert saved_runtime[-1]["research"]["calls"] == 80

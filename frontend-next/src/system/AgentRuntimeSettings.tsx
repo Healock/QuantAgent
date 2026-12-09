@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@heroui/button';
-import { Switch } from '@heroui/switch';
 import DisplayCard from '../napcat/components/display_card/container';
+import SwitchCard from '../napcat/components/switch_card';
 import { ConfigInput, ConfigSelect } from '../napcat/components/network_edit/fields';
 import { getData } from '../api';
 import { write } from '../groups/api';
@@ -40,7 +40,7 @@ function ContextFields({ scope, value, known = false }: { scope: string; value: 
   return <div className="grid gap-3">
     {known && <ConfigInput name={`${scope}.model_window`} label="模型实际窗口（token）" type="number"
       placeholder="未知时留空" defaultValue={value.model_window?.toString() ?? ''} min={4096} />}
-    <Switch name={`${scope}.auto_compact`} defaultSelected={value.auto_compact} size="sm">自动压缩与溢出恢复</Switch>
+    <SwitchCard name={`${scope}.auto_compact`} defaultSelected={value.auto_compact} label="自动压缩与溢出恢复" />
     <NumberFields scope={scope} labels={contextFields} value={value} />
   </div>;
 }

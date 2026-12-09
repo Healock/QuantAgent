@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { Button } from '@heroui/button';
 import { Link } from 'react-router-dom';
 import { resourceRead, resourceWrite } from '../api';
@@ -82,6 +82,7 @@ function EventCard({ event }: { event: MacroEvent }) {
 }
 
 export default function MacroPage() {
+  const formId = useId();
   const asDate = useDisplayTime();
   const today = new Date().toISOString().slice(0, 10);
   const [start, setStart] = useState(today);
@@ -107,8 +108,10 @@ export default function MacroPage() {
     finally { setBusy(false); }
   }
   return <><PageHeading label="RESEARCH / MACRO" title="宏观日历" action={<Link className="qa-link" to="/system">数据源设置</Link>} />
-    <DisplayCard title="美国经济事件">
-      <form className="space-y-3" onSubmit={submit}>
+    <DisplayCard title="美国经济事件" action={
+      <Button data-nw-ui type="submit" form={formId} color="primary" isLoading={busy}>查询日历</Button>
+    }>
+      <form id={formId} className="space-y-3" onSubmit={submit}>
         <div className="grid gap-3 sm:grid-cols-2">
           <ConfigInput label="开始日期（UTC）" type="date" value={start} onValueChange={setStart} isRequired isDisabled={busy} />
           <ConfigInput label="结束日期（UTC）" type="date" min={start} value={end} onValueChange={setEnd} isRequired isDisabled={busy} />
@@ -119,7 +122,6 @@ export default function MacroPage() {
         </div>
         {mode === 'as_of' && <ConfigInput label="观察截点" placeholder="2026-12-01T12:00:00Z" value={cutoff} onValueChange={setCutoff} isDisabled={busy} />}
         {error && <p className="nw-error" role="alert">{error}</p>}
-        <Button data-nw-ui type="submit" color="primary" isLoading={busy}>查询日历</Button>
       </form>
     </DisplayCard>
     {result && <>

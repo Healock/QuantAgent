@@ -153,7 +153,16 @@ function Bindings({ group, all, refresh }: { group: Group; all: Group[]; refresh
     void state.submit(() => write(link ? `${base}/bots/${selected}/binding` : `/api/bots/${selected}/${action}`, link ? 'PUT' : 'POST',
       link ? { group_id: action === 'bind' ? group.id : null } : undefined), '操作已提交', () => { bots.reload(); refresh(); });
   }
-  return <DisplayCard title="运行配置"><QueryFeedback {...bots} /><div className="grid gap-4 py-2">
+  return <DisplayCard title="运行配置" action={
+    bot && <div className="nw-actions">
+      {!bound ? <Button data-nw-ui color="primary" isDisabled={state.busy} onPress={() => apply('bind')}>绑定</Button> : <>
+        {bot.status === 'RUNNING' ? <Button data-nw-ui color="warning" isDisabled={state.busy} onPress={() => apply('stop')}>停止</Button> :
+          <Button data-nw-ui color="primary" isDisabled={state.busy} onPress={() => apply('start')}>启动</Button>}
+        <Button data-nw-ui variant="light" isDisabled={state.busy || bot.status !== 'STOPPED'} onPress={() => apply('unbind')}>解绑</Button>
+      </>}
+    </div>
+  }>
+    <QueryFeedback {...bots} /><div className="grid gap-4 py-2">
     <p className="text-default-600">当前仅支持模拟执行。绑定或解绑需先停止且无持仓；启动需启用单标的 1h Python 策略。</p>
     {linked?.length === 0 && <p className="qa-muted">尚未绑定运行配置。</p>}
     {!!linked?.length && <ul className="qa-g-list" aria-label="已绑定运行配置">{linked.map(row => <li key={row.id}>
@@ -163,13 +172,6 @@ function Bindings({ group, all, refresh }: { group: Group; all: Group[]; refresh
     <ConfigSelect label="选择运行配置" placeholder="选择配置" value={selected} onValueChange={setSelected} isDisabled={state.busy || !options?.length}
       options={(options ?? []).map(row => ({ key: row.id, label: group.bot_ids.includes(row.id) ? `${row.name} · ${runtimeLabels[row.status] ?? row.status}` : row.name }))} />
     <WriteFeedback state={state} />
-    {bot && <div className="nw-actions">
-      {!bound ? <Button data-nw-ui color="primary" isDisabled={state.busy} onPress={() => apply('bind')}>绑定</Button> : <>
-        {bot.status === 'RUNNING' ? <Button data-nw-ui color="warning" isDisabled={state.busy} onPress={() => apply('stop')}>停止</Button> :
-          <Button data-nw-ui color="primary" isDisabled={state.busy} onPress={() => apply('start')}>启动</Button>}
-        <Button data-nw-ui variant="light" isDisabled={state.busy || bot.status !== 'STOPPED'} onPress={() => apply('unbind')}>解绑</Button>
-      </>}
-    </div>}
   </div></DisplayCard>;
 }
 export function GroupDetail() {

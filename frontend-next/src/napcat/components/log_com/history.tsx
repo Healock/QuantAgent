@@ -49,8 +49,8 @@ export default function HistoryLogs({ loadHistory, filename, pageSize }: {
     Xterm.current?.replace(loading ? '' : output || '暂无符合条件的日志')
   }, [loading, output])
 
-  return <Card className="napcat-log-toolbar w-full h-full min-h-0" shadow="none">
-    <CardHeader className="flex flex-wrap gap-2">
+  return <Card className="napcat-log-toolbar nw-display-card w-full h-full min-h-0 rounded-[var(--nw-panel-radius)]" shadow="none">
+    <CardHeader className="nw-edge-actions flex flex-wrap gap-2 px-[var(--nw-panel-inset)] pt-[var(--nw-panel-inset)]">
       <Select className="w-44" size="sm" label="来源" selectedKeys={[selectedSource ? `source:${selectedSource}` : 'all']}
         onSelectionChange={keys => { const key = keys === 'all' ? '' : String([...keys][0] ?? '');
           selectSource(key.startsWith('source:') ? key.slice(7) : '');
@@ -69,7 +69,7 @@ export default function HistoryLogs({ loadHistory, filename, pageSize }: {
       <PageLoading loading={loading} />
       <XTerm className="flex-1 min-h-0" ref={Xterm} aria-label="历史日志输出" />
     </CardBody>
-    <div className="flex items-center justify-end gap-2 p-2">
+    <div className="nw-edge-actions flex w-full items-center justify-end gap-2 px-[var(--nw-panel-inset)] pb-[var(--nw-panel-inset)] pt-2">
       <Button data-nw-ui size="sm" variant="flat" isDisabled={currentPage === 1 || loading} onPress={() => setPage(currentPage - 1)}>上一页</Button>
       <span className="text-xs">第 {currentPage} / {pageCount} 页</span>
       <Button data-nw-ui size="sm" variant="flat" isDisabled={currentPage >= pageCount || loading} onPress={() => setPage(currentPage + 1)}>下一页</Button>

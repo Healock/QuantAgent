@@ -492,6 +492,7 @@ def exercise(url):
         expect(page.get_by_text("暂无回测记录。")).to_be_visible()
         assert session_calls == initial_sessions, "Backtest navigation rechecked the session"
         submit = page.get_by_role("button", name="运行回测")
+        assert_concentric_action(submit)
         expect(submit).to_be_disabled()
         page.get_by_role("button", name="策略版本", exact=False).click()
         page.get_by_role("option", name="版本 2 · 非当前版本").click()
@@ -771,6 +772,7 @@ def exercise(url):
         expect(prompt).to_be_enabled()
         prompt.fill("/")
         menu = left.get_by_role("group", name="对话命令")
+        assert_concentric_action(menu.get_by_role("button").first, panel=".nw-compact-frame", corner="top-left", radius=12, padding=8)
         expect(menu.get_by_role("button")).to_have_count(5)
         expect(menu.get_by_text("/compare", exact=True)).to_have_count(0)
         prompt.press("Escape")
@@ -832,7 +834,9 @@ def exercise(url):
         sessions_before_sources = session_calls
         page.get_by_role("link", name="行情源", exact=True).click()
         expect(page.get_by_role("heading", name="行情源", exact=True)).to_be_visible()
-        page.get_by_role("button", name="添加行情源").click()
+        add_source = page.get_by_role("button", name="添加行情源")
+        assert_concentric_action(add_source, corner="top-right")
+        add_source.click()
         editor = page.get_by_role("dialog", name="添加行情源")
         editor.get_by_label("名称", exact=True).fill("BTC 行情场景")
         editor.get_by_role("button", name="类型", exact=False).click()
@@ -967,7 +971,9 @@ def exercise(url):
         beta.goto(f"{url}/groups/group-1/settings")
         beta.get_by_role("button", name=re.compile("执行模式")).click()
         beta.get_by_role("option", name="模拟执行").click()
-        beta.get_by_role("button", name="保存执行设置").click()
+        save_execution = beta.get_by_role("button", name="保存执行设置")
+        assert_concentric_action(save_execution)
+        save_execution.click()
         expect(beta.get_by_text("已保存。", exact=True)).to_be_visible()
         assert execution_writes == [{"mode": "paper", "account_id": "paper-1"}]
         beta.get_by_role("button", name="登记为待回测版本").click()
@@ -986,7 +992,9 @@ def exercise(url):
         expect(output.get_by_text("deviation = 2")).to_be_visible()
         output.get_by_role("button", name="关闭").click()
         beta.get_by_role("link", name="宏观日历", exact=True).click()
-        beta.get_by_role("button", name="查询日历").click()
+        query_calendar = beta.get_by_role("button", name="查询日历")
+        assert_concentric_action(query_calendar)
+        query_calendar.click()
         expect(beta.get_by_text("fixture-revision-b")).to_be_visible()
         expect(beta.get_by_text("缺失原因", exact=False)).to_be_visible()
         beta.get_by_text("查看历史版本").click()
@@ -1304,12 +1312,15 @@ def exercise_model_settings(browser, url, fallback, errors):
     page.goto(f"{url}/groups")
     page.get_by_role("link", name="配置供应商、Key 与模型组").click()
     expect(page.get_by_role("heading", name="AI 模型管理", level=2)).to_be_visible()
-    page.get_by_role("button", name="添加供应商").click()
+    add_provider = page.get_by_role("button", name="添加供应商")
+    expect(add_provider).to_have_css("border-bottom-left-radius", "16px")
+    add_provider.click()
     form = page.get_by_role("dialog", name="添加供应商")
     form.get_by_label("供应商名称").fill("example")
     form.get_by_label("API 地址").fill("https://fixture.invalid/v1")
     form.get_by_role("button", name="保存").click()
     expect(page.get_by_role("button", name="测试连接并拉取模型")).to_be_disabled()
+    expect(page.get_by_role("button", name="编辑供应商")).to_have_css("border-bottom-left-radius", "16px")
     page.get_by_role("button", name="设置 Key").click()
     form = page.get_by_role("dialog", name="设置 Key：example")
     expect(form.get_by_label("新 API Key")).to_have_attribute("type", "password")
@@ -1350,7 +1361,9 @@ def exercise_model_settings(browser, url, fallback, errors):
     groups[1].update(is_default=True, description="已有描述", fallbacks=[{**binding, "priority": 2, "enabled": False}])
     page.reload()
     page.get_by_role("tab", name="模型组").click()
-    page.get_by_role("button", name="编辑模型组").last.click()
+    edit_group = page.get_by_role("button", name="编辑模型组").last
+    assert_concentric_action(edit_group)
+    edit_group.click()
     form = page.get_by_role("dialog", name="编辑模型组")
     form.get_by_label("模型组名称").fill("已编辑模型组")
     expect(form.get_by_role("textbox", name="描述")).to_have_count(0)
@@ -1493,6 +1506,23 @@ def agent_runtime_fixture():
     }
 
 
+def assert_concentric_action(button, *, panel=".nw-display-card", corner="bottom-left", radius=16, padding=16):
+    expect(button).to_be_visible()
+    geometry = button.evaluate("""(button, { panel, corner }) => {
+        const frame = button.closest(panel);
+        const [vertical, horizontal] = corner.split('-');
+        const property = `border-${corner}-radius`;
+        const outer = frame.getBoundingClientRect();
+        const inner = button.getBoundingClientRect();
+        const x = Math.abs(inner[horizontal] - outer[horizontal]) * frame.offsetWidth / outer.width;
+        const y = Math.abs(inner[vertical] - outer[vertical]) * frame.offsetHeight / outer.height;
+        return { x, y, outer: parseFloat(getComputedStyle(frame).getPropertyValue(property)),
+            inner: parseFloat(getComputedStyle(button).getPropertyValue(property)) };
+    }""", {"panel": panel, "corner": corner})
+    assert geometry["inner"] == radius and geometry["outer"] == radius + padding, geometry
+    assert abs(geometry["x"] - padding) < 0.75 and abs(geometry["y"] - padding) < 0.75, geometry
+
+
 def exercise_login(browser, url, errors):
     authenticated = False
     expire_on_groups = False
@@ -1581,8 +1611,11 @@ def exercise_login(browser, url, errors):
     page.get_by_role("button", name="重置登录 Token").click()
     dialog = page.get_by_role("dialog", name="重置登录 Token")
     expect(dialog).to_be_visible()
-    dialog.get_by_role("button", name="确认重置").click()
+    confirm_reset = dialog.get_by_role("button", name="确认重置")
+    assert_concentric_action(confirm_reset, panel='[role="dialog"]', corner="bottom-right")
+    confirm_reset.click()
     expect(page.get_by_label("新 Token")).to_have_value("rotated-fixture-token")
+    assert_concentric_action(page.get_by_role("button", name="复制 Token"))
     page.get_by_role("button", name="重新登录").click()
     expect(page.get_by_label("登录 Token")).to_be_visible()
 
@@ -1593,24 +1626,11 @@ def exercise_login(browser, url, errors):
     expect(page.get_by_role("button", name="显示时区", exact=False)).to_be_visible()
     save_button = page.get_by_role("button", name="保存运行配置")
     form = page.locator(".napcat-surface").filter(has=save_button).locator("form")
-    expect(save_button).to_be_visible()
     for width in (390, 1280):
         page.set_viewport_size({"width": width, "height": 844})
-        corners = save_button.evaluate("""button => {
-            const card = button.closest('.napcat-surface');
-            const outer = card.getBoundingClientRect();
-            const inner = button.getBoundingClientRect();
-            return {
-                left: inner.left - outer.left,
-                bottom: outer.bottom - inner.bottom,
-                outerRadius: parseFloat(getComputedStyle(card).borderBottomLeftRadius),
-                innerRadius: parseFloat(getComputedStyle(button).borderBottomLeftRadius),
-            };
-        }""")
-        assert corners["innerRadius"] == 16, corners
-        assert corners["outerRadius"] == 32, corners
-        for inset in (corners["left"], corners["bottom"]):
-            assert abs(corners["outerRadius"] - (inset + corners["innerRadius"])) < 0.1, corners
+        assert_concentric_action(save_button)
+        assert_concentric_action(page.get_by_role("button", name="保存时区"))
+        assert_concentric_action(page.get_by_role("button", name="重置登录 Token"))
     page.set_viewport_size({"width": 390, "height": 844})
     calls = form.get_by_role("group", name="研究与评审").get_by_label("常规调用次数")
     expect(calls).to_have_value("60")

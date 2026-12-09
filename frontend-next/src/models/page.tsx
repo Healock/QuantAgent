@@ -52,18 +52,19 @@ export default function ModelSettings() {
           <div><Button data-nw-ui color="primary" isDisabled={!!testing} onPress={() => open({ kind: 'provider' })}>添加供应商</Button></div>
           <QueryFeedback {...providers} />
           {providers.data?.length === 0 && <p className="qa-empty">暂无供应商。</p>}
-          <section className="qa-bot-grid" aria-label="供应商列表">{providers.data?.map(row => <DisplayCard key={row.id} title={row.name}>
+          <section className="qa-bot-grid" aria-label="供应商列表">{providers.data?.map(row => <DisplayCard key={row.id} title={row.name} action={
+            <div className="flex flex-wrap gap-2">
+              <Button data-nw-ui size="sm" variant="flat" isDisabled={!!testing} onPress={() => open({ kind: 'provider', row })}>编辑供应商</Button>
+              <Button data-nw-ui size="sm" variant="flat" isDisabled={!!testing} onPress={() => open({ kind: 'key', row })}>设置 Key</Button>
+              <Button data-nw-ui size="sm" color="primary" variant="flat" isLoading={testing === row.id}
+                isDisabled={!row.has_api_key || !!testing} onPress={() => void test(row)}>测试连接并拉取模型</Button>
+            </div>
+          }>
             <div className="grid gap-2 min-w-0">
               <p className="qa-muted break-all">{row.base_url}</p>
               {row.description && <p className="qa-muted break-words">{row.description}</p>}
               <p>Key：{row.api_key_masked || (row.has_api_key ? '已配置' : '未配置')}</p>
               <p className="qa-muted">已拉取 {row.last_models.length} 个模型</p>
-              <div className="flex flex-wrap gap-2">
-                <Button data-nw-ui size="sm" variant="flat" isDisabled={!!testing} onPress={() => open({ kind: 'provider', row })}>编辑供应商</Button>
-                <Button data-nw-ui size="sm" variant="flat" isDisabled={!!testing} onPress={() => open({ kind: 'key', row })}>设置 Key</Button>
-                <Button data-nw-ui size="sm" color="primary" variant="flat" isLoading={testing === row.id}
-                  isDisabled={!row.has_api_key || !!testing} onPress={() => void test(row)}>测试连接并拉取模型</Button>
-              </div>
             </div>
           </DisplayCard>)}</section>
         </div>

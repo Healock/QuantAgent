@@ -19,11 +19,11 @@ const DisplayCardContainer: React.FC<ContainerProps> = ({
 }) => {
   return (
     <Card className={clsx(
-      'napcat-surface backdrop-blur-sm rounded-2xl overflow-hidden',
+      'napcat-surface nw-display-card backdrop-blur-sm rounded-[var(--nw-panel-radius)] overflow-hidden',
       className
     )} shadow='none'
     >
-      <CardHeader className='p-4 pb-2 flex items-center justify-between gap-3'>
+      <CardHeader className='px-[var(--nw-panel-inset)] pt-[var(--nw-panel-inset)] pb-2 flex items-center justify-between gap-3'>
         <div className='flex-1 min-w-0 mr-2'>
           <div className='inline-flex items-center px-3 py-1 rounded-lg bg-[var(--plum-3)]'>
             <span className='font-bold text-[var(--plum-12)] text-sm truncate select-text'>
@@ -31,10 +31,11 @@ const DisplayCardContainer: React.FC<ContainerProps> = ({
             </span>
           </div>
         </div>
-        {enableSwitch && <div className='flex-shrink-0'>{enableSwitch}</div>}
+        {enableSwitch && <div className='nw-edge-actions flex-shrink-0'>{enableSwitch}</div>}
       </CardHeader>
-      <CardBody className='px-4 py-2 text-sm text-default-600'>{children}</CardBody>
-      {action && <CardFooter className='px-4 pb-4 pt-2'>{action}</CardFooter>}
+      <CardBody className={clsx('px-[var(--nw-panel-inset)] pt-2 text-sm text-default-600',
+        action ? 'pb-2' : 'pb-[var(--nw-panel-inset)]')}>{children}</CardBody>
+      {action && <CardFooter className='nw-edge-actions px-[var(--nw-panel-inset)] pb-[var(--nw-panel-inset)] pt-2'>{action}</CardFooter>}
     </Card>
   );
 };

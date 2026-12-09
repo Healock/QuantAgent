@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@heroui/button';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { resourceRead, resourceWrite } from '../api';
@@ -77,7 +77,8 @@ export function GroupPlatform({ groupId }: { groupId: string }) {
   </DisplayCard>;
 }
 
-function ExecutionForm({ groupId, row, options, reload }: { groupId: string; row: Platform; options: Account[]; reload: () => void }) {
+function ExecutionForm({ groupId, row, options, reload, children }: { groupId: string; row: Platform; options: Account[]; reload: () => void; children: ReactNode }) {
+  const formId = useId();
   const [mode, setMode] = useState(row.mode);
   const [accountId, setAccountId] = useState(row.account_id ?? '');
   const [busy, setBusy] = useState(false);
@@ -97,27 +98,32 @@ function ExecutionForm({ groupId, row, options, reload }: { groupId: string; row
     catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败。'); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={submit} className="space-y-3">
-    <ConfigSelect label="执行模式" value={mode} onValueChange={value => changeMode(value as Platform['mode'])} disallowEmptySelection
-      options={Object.entries(modeNames).map(([key, label]) => ({ key, label }))} isDisabled={busy} />
-    <ConfigSelect label="账户" value={accountId || 'none'} onValueChange={value => { setSaved(false); setAccountId(value === 'none' ? '' : value); }}
-      disallowEmptySelection isDisabled={busy} options={[
-        ...(mode === 'observe' ? [{ key: 'none', label: '不绑定账户' }] : []),
-        ...eligible.map(account => ({ key: account.id, label: account.name + ' · ' + (accountKinds[account.kind] ?? account.kind) })),
-      ]} />
-    <p className="qa-muted">{mode === 'paper' ? '保存后，符合风控条件的信号可自动进行模拟交易。' : '观察模式记录信号与处理状态。'}</p>
-    {error && <p role="alert" className="nw-error">{error}</p>}{saved && <p role="status">已保存。</p>}
-    <Button data-nw-ui type="submit" color="primary" isLoading={busy} isDisabled={mode === 'paper' && !accountId}>保存执行设置</Button>
-  </form>;
+  return <DisplayCard title="小组执行设置" action={
+    <Button data-nw-ui type="submit" form={formId} color="primary" isLoading={busy} isDisabled={mode === 'paper' && !accountId}>保存执行设置</Button>
+  }>
+    {children}
+    <form id={formId} onSubmit={submit} className="space-y-3">
+      <ConfigSelect label="执行模式" value={mode} onValueChange={value => changeMode(value as Platform['mode'])} disallowEmptySelection
+        options={Object.entries(modeNames).map(([key, label]) => ({ key, label }))} isDisabled={busy} />
+      <ConfigSelect label="账户" value={accountId || 'none'} onValueChange={value => { setSaved(false); setAccountId(value === 'none' ? '' : value); }}
+        disallowEmptySelection isDisabled={busy} options={[
+          ...(mode === 'observe' ? [{ key: 'none', label: '不绑定账户' }] : []),
+          ...eligible.map(account => ({ key: account.id, label: account.name + ' · ' + (accountKinds[account.kind] ?? account.kind) })),
+        ]} />
+      <p className="qa-muted">{mode === 'paper' ? '保存后，符合风控条件的信号可自动进行模拟交易。' : '观察模式记录信号与处理状态。'}</p>
+      {error && <p role="alert" className="nw-error">{error}</p>}{saved && <p role="status">已保存。</p>}
+    </form>
+  </DisplayCard>;
 }
 
 export function GroupExecutionSettings({ groupId }: { groupId: string }) {
   const platform = useResource(groupId, readPlatform);
   const accountList = useResource('accounts', readAccounts);
-  return <><DisplayCard title="小组执行设置">
-    <QueryFeedback {...platform} /><QueryFeedback {...accountList} />
-    {platform.data && accountList.data && <ExecutionForm key={groupId} groupId={groupId} row={platform.data} options={accountList.data.items} reload={platform.reload} />}
-  </DisplayCard>
+  const feedback = <><QueryFeedback {...platform} /><QueryFeedback {...accountList} /></>;
+  return <>
+    {platform.data && accountList.data ? <ExecutionForm key={groupId} groupId={groupId} row={platform.data} options={accountList.data.items} reload={platform.reload}>
+      {feedback}
+    </ExecutionForm> : <DisplayCard title="小组执行设置">{feedback}</DisplayCard>}
     <GroupStrategyDrafts groupId={groupId} accountId={platform.data?.mode === 'paper' ? platform.data.account_id : null} />
   </>;
 }

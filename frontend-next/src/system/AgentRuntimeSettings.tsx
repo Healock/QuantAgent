@@ -28,8 +28,6 @@ type Provider = { id: string; name: string; last_models: string[] };
 const load = (url: string, signal: AbortSignal) => getData<Runtime>(url, signal);
 const loadProviders = (url: string, signal: AbortSignal) => getData<Provider[]>(url, signal);
 const fieldsClass = 'grid gap-3 sm:grid-cols-2';
-// The inset stroke keeps the footer inset at 16px, so a 32px card radius pairs with a 16px button radius.
-const runtimeCardClass = 'rounded-[2rem] !border-0 ring-inset ring-[0.5px] ring-[var(--line-soft)]';
 
 function NumberFields<K extends string>({ scope, labels, value }: { scope: string; labels: Record<K, string>; value: Record<NoInfer<K>, number> }) {
   return <div className={fieldsClass}>{(Object.keys(labels) as K[]).map(key => <ConfigInput key={key}
@@ -94,8 +92,8 @@ function RuntimeForm({ value }: { value: Runtime }) {
     } finally { setBusy(false); }
   }
 
-  return <DisplayCard title="Agent 运行配置" className={runtimeCardClass} action={
-    <Button data-nw-ui type="submit" form={formId} color="primary" className="rounded-2xl" isLoading={busy} isDisabled={busy}>
+  return <DisplayCard title="Agent 运行配置" action={
+    <Button data-nw-ui type="submit" form={formId} color="primary" isLoading={busy} isDisabled={busy}>
       保存运行配置
     </Button>
   }>
@@ -145,10 +143,8 @@ function RuntimeForm({ value }: { value: Runtime }) {
 export default function AgentRuntimeSettings() {
   const config = useResource(path, load);
   if (config.data) return <RuntimeForm value={config.data} />;
-  return <DisplayCard title="Agent 运行配置" className={runtimeCardClass}>
-    {config.error ? <div className="grid gap-2">
-      <p role="alert" className="nw-error">{config.error}</p>
-      <div><Button data-nw-ui variant="flat" onPress={config.reload}>重试</Button></div>
-    </div> : <p role="status">正在读取 Agent 运行配置…</p>}
+  return <DisplayCard title="Agent 运行配置"
+    action={config.error && <Button data-nw-ui variant="flat" onPress={config.reload}>重试</Button>}>
+    {config.error ? <p role="alert" className="nw-error">{config.error}</p> : <p role="status">正在读取 Agent 运行配置…</p>}
   </DisplayCard>;
 }

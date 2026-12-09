@@ -7,7 +7,7 @@
 | 应用框架 | `layout.jsx`、`sidebar/`、`hooks/use_theme.js` | 新品牌、React Router 导航、独立主题存储；沿用模板的轻量淡入和位移，应用于工作台内容区；不接演示登录 |
 | 登录与首次加载 | `pages/web_login.jsx`、`layouts/pure.tsx`、`effect_card.tsx`、`components/theme-switch.jsx`、`page_loading.tsx` | 保留模板卡片布局、动效、主题切换与反馈；仅接 QuantAgent 的单 Token 认证 |
 | 配置表单与弹窗 | `components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 复用模板的 HeroUI 字段、样式类、弹窗布局和按钮；使用业务现有受控状态，按同一字段样式增加文本区 |
-| 小组、运行详情和日志外框 | `components/display_card/container.tsx` | 复用卡片，小组内展示运行配置、数据源、策略与日志 |
+| 小组、运行详情和日志外框 | `components/display_card/container.tsx` | 复用卡片与操作插槽展示运行配置、数据源、策略与日志；共享圆角和内缩沿用 NapCat 组件及 HeroUI 主题配置 |
 | AI 模型管理 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 模型组卡片只列摘要，弹窗按需添加绑定；沿用模板卡片、表单、按钮和主题，不增加独立样式 |
 | 主题与排版 | `styles/`、`fonts/`、`tailwind.config.js` | 保留 Radix 色阶和 HeroUI 样式，正文用 Switzer，代码和终端用 Maple Mono |
 | 系统日志 | `pages/dashboard/logs.tsx`、`components/log_com/`、`components/xterm.tsx` | 复用实时/历史标签、终端与过滤工具栏；接 QuantAgent 的会话 WebSocket 和有限历史缓冲区 |

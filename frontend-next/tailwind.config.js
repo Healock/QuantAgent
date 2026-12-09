@@ -32,7 +32,7 @@ export default {
   ],
   darkMode: 'class',
   theme: { extend: { fontFamily: { sans: ['var(--font-family-base)'], mono: ['var(--font-family-mono)'] } } },
-  plugins: [heroui({ themes: {
+  plugins: [heroui({ layout: { radius: { small: 'var(--nw-compact-radius)', medium: 'var(--nw-control-radius)', large: '1.25rem' } }, themes: {
     light: theme(mauve, plum, jade, amber, red),
     dark: theme(mauveDark, plumDark, jadeDark, amberDark, redDark),
   } })],

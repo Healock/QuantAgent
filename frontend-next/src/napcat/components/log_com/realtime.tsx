@@ -23,7 +23,7 @@ export default function RealTimeLogs({ subscribe, filename }: { subscribe: Subsc
   }, [output])
 
   return <>
-    <div className="napcat-log-toolbar flex flex-wrap items-center gap-2 p-2 rounded-xl backdrop-blur-sm">
+    <div className="napcat-log-toolbar nw-compact-frame nw-edge-actions flex flex-wrap items-center gap-2 backdrop-blur-sm">
       <div className="w-52"><LogLevelSelect selectedKeys={logLevel} onSelectionChange={setLogLevel} /></div>
       <Button data-nw-ui className="shrink-0" onPress={() => downloadLogs(visible, filename)} isDisabled={!visible.length} startContent={<DownloadOutlined fontSize="small" />} color="primary" variant="flat">下载日志</Button>
       <Button data-nw-ui variant="light" onPress={() => setVersion(current => current + 1)}>重新连接</Button>

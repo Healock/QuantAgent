@@ -836,6 +836,8 @@ def exercise(url):
         expect(page.get_by_role("heading", name="行情源", exact=True)).to_be_visible()
         add_source = page.get_by_role("button", name="添加行情源")
         assert_concentric_action(add_source, corner="top-right")
+        source_title = page.get_by_text("行情源列表", exact=True).locator("..")
+        assert_concentric_action(source_title, corner="top-left")
         add_source.click()
         editor = page.get_by_role("dialog", name="添加行情源")
         editor.get_by_label("名称", exact=True).fill("BTC 行情场景")
@@ -994,6 +996,10 @@ def exercise(url):
         beta.get_by_role("link", name="宏观日历", exact=True).click()
         query_calendar = beta.get_by_role("button", name="查询日历")
         assert_concentric_action(query_calendar)
+        calendar_title = beta.get_by_text("美国经济事件", exact=True).locator("..")
+        assert_concentric_action(calendar_title, corner="top-left")
+        for edge in ("left", "right"):
+            expect(calendar_title).to_have_css(f"padding-{edge}", "10px")
         query_calendar.click()
         expect(beta.get_by_text("fixture-revision-b")).to_be_visible()
         expect(beta.get_by_text("缺失原因", exact=False)).to_be_visible()
@@ -1313,14 +1319,14 @@ def exercise_model_settings(browser, url, fallback, errors):
     page.get_by_role("link", name="配置供应商、Key 与模型组").click()
     expect(page.get_by_role("heading", name="AI 模型管理", level=2)).to_be_visible()
     add_provider = page.get_by_role("button", name="添加供应商")
-    expect(add_provider).to_have_css("border-bottom-left-radius", "16px")
+    expect(add_provider).to_have_css("border-bottom-left-radius", "12px")
     add_provider.click()
     form = page.get_by_role("dialog", name="添加供应商")
     form.get_by_label("供应商名称").fill("example")
     form.get_by_label("API 地址").fill("https://fixture.invalid/v1")
     form.get_by_role("button", name="保存").click()
     expect(page.get_by_role("button", name="测试连接并拉取模型")).to_be_disabled()
-    expect(page.get_by_role("button", name="编辑供应商")).to_have_css("border-bottom-left-radius", "16px")
+    expect(page.get_by_role("button", name="编辑供应商")).to_have_css("border-bottom-left-radius", "12px")
     page.get_by_role("button", name="设置 Key").click()
     form = page.get_by_role("dialog", name="设置 Key：example")
     expect(form.get_by_label("新 API Key")).to_have_attribute("type", "password")
@@ -1506,7 +1512,7 @@ def agent_runtime_fixture():
     }
 
 
-def assert_concentric_action(button, *, panel=".nw-display-card", corner="bottom-left", radius=16, padding=16):
+def assert_concentric_action(button, *, panel=".nw-display-card", corner="bottom-left", radius=12, padding=16):
     expect(button).to_be_visible()
     geometry = button.evaluate("""(button, { panel, corner }) => {
         const frame = button.closest(panel);

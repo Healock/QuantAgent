@@ -5,7 +5,7 @@
   font-size: 16px;
   line-height: 1.5;
   color-scheme: light;
-  --nw-control-radius: 1rem;
+  --nw-control-radius: 0.75rem;
   --nw-compact-radius: 0.75rem;
   --nw-panel-inset: 1rem;
   --nw-panel-radius: calc(var(--nw-panel-inset) + var(--nw-control-radius));

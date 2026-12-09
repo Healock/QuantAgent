@@ -23,9 +23,9 @@ const DisplayCardContainer: React.FC<ContainerProps> = ({
       className
     )} shadow='none'
     >
-      <CardHeader className='px-[var(--nw-panel-inset)] pt-[var(--nw-panel-inset)] pb-2 flex items-center justify-between gap-3'>
+      <CardHeader className='px-[var(--nw-panel-inset)] pt-[var(--nw-panel-inset)] pb-2 flex items-start justify-between gap-3'>
         <div className='flex-1 min-w-0 mr-2'>
-          <div className='inline-flex items-center px-3 py-1 rounded-lg bg-[var(--plum-3)]'>
+          <div className='inline-flex items-center px-2.5 py-1 rounded-[var(--nw-control-radius)] bg-[var(--plum-3)]'>
             <span className='font-bold text-[var(--plum-12)] text-sm truncate select-text'>
               {_title}
             </span>

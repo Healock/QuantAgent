@@ -6,6 +6,8 @@
 | --- | --- | --- |
 | 应用框架 | `layout.jsx`、`sidebar/`、`hooks/use_theme.js` | 新品牌、React Router 导航、独立主题存储；沿用模板的轻量淡入和位移，应用于工作台内容区；不接演示登录 |
 | 登录与首次加载 | `pages/web_login.jsx`、`layouts/pure.tsx`、`effect_card.tsx`、`components/theme-switch.jsx`、`page_loading.tsx` | 保留模板卡片布局、动效、主题切换与反馈；仅接 QuantAgent 的单 Token 认证 |
+| 普通页面加载反馈 | `page_loading.tsx` 的 HeroUI Spinner | 快速请求不显示提示；慢请求显示小号、无文字、非遮挡式加载指示。登录和日志仍保留各自的加载界面 |
+| 信号列表空态 | `reference/napcat-webui/src/pages/dashboard/extension.tsx` 的扩展页空态 | 复用居中的「图标＋标题＋说明」结构，区分列表为空和状态筛选无结果 |
 | 配置表单与弹窗 | `components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 复用模板的 HeroUI 字段、样式类、弹窗布局和按钮；使用业务现有受控状态，按同一字段样式增加文本区 |
 | 小组、运行详情和日志外框 | `components/display_card/container.tsx` | 复用卡片与操作插槽展示运行配置、数据源、策略与日志；共享圆角和内缩沿用 NapCat 组件及 HeroUI 主题配置 |
 | AI 模型管理 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 模型组卡片只列摘要，弹窗按需添加绑定；沿用模板卡片、表单、按钮和主题，不增加独立样式 |

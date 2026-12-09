@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Button } from '@heroui/button';
 import DisplayCard from '../napcat/components/display_card/container';
+import { InlineLoading } from '../napcat/page_loading';
 import { ConfigInput, ConfigSelect } from '../napcat/components/network_edit/fields';
 import { write } from '../groups/api';
 import { displayPath, useDisplayConfig } from './display-time';
@@ -48,7 +49,7 @@ export default function TimezoneSettings() {
         {failure && <p className="nw-error" role="alert">{failure}</p>}
       </form> : error ? <>
         <p role="alert" className="nw-error">{error}</p>
-      </> : <p role="status">正在读取时区…</p>}
+      </> : <InlineLoading />}
     </div>
   </DisplayCard>;
 }

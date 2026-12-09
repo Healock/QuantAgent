@@ -1013,6 +1013,7 @@ def exercise(url):
         assert beta.evaluate("document.documentElement.scrollWidth === window.innerWidth")
         beta.close()
         exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows)
+        exercise_signals_feedback(browser, url, fixture, errors)
         exercise_model_settings(browser, url, fixture, errors)
         exercise_system_logs(browser, url, fixture, errors)
         exercise_login(browser, url, errors)
@@ -1020,6 +1021,61 @@ def exercise(url):
         assert not unexpected, unexpected
         browser.close()
 
+
+def exercise_signals_feedback(browser, url, fixture, errors):
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    page.route("**/*", fixture)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(f"{url}/signals")
+    expect(page.get_by_role("link", name="ETH_USDT · OPEN")).to_be_visible()
+    spinner = page.get_by_role("status").filter(has_text="正在读取数据…")
+    old_notice = page.get_by_text("正在向 QuantAgent 读取数据", exact=False)
+    expect(spinner).to_have_count(0)
+    expect(old_notice).to_have_count(0)
+
+    pending = []
+    page.route(re.compile(r"/api/signals\?status="), lambda route: pending.append(route))
+    page.get_by_role("button", name=re.compile("信号状态")).click()
+    page.get_by_role("option", name="已过期", exact=True).click()
+    filtered = page.get_by_role("heading", name="没有符合筛选条件的信号")
+    expect(spinner).to_be_visible()
+    expect(old_notice).to_have_count(0)
+    expect(filtered).to_have_count(0)
+    pending.pop().fulfill(json={"items": []})
+    expect(spinner).to_have_count(0)
+    expect(filtered).to_be_visible()
+    expect(page.get_by_text("切换到「全部状态」查看其他信号。", exact=True)).to_be_visible()
+
+    calls = []
+
+    def empty_signals(route):
+        calls.append(route.request.url)
+        if len(calls) == 1:
+            return route.fulfill(status=503, json={"detail": "暂时无法读取信号"})
+        return route.fulfill(json={"items": []})
+
+    page.route(f"{url}/api/signals", empty_signals)
+    page.get_by_role("button", name=re.compile("信号状态")).click()
+    page.get_by_role("option", name="全部状态", exact=True).click()
+    empty = page.get_by_role("heading", name="还没有交易信号")
+    error = page.get_by_role("alert").filter(has_text="暂时无法读取信号")
+    expect(error).to_be_visible()
+    expect(empty).to_have_count(0)
+    error.get_by_role("button", name="重试").click()
+    expect(error).to_have_count(0)
+    expect(empty).to_be_visible()
+    expect(page.get_by_text("小组提交的信号会显示在这里。", exact=True)).to_be_visible()
+    expect(empty.locator("..").locator("svg[aria-hidden=true]")).to_be_visible()
+    if folder := os.getenv("QA_SCREEN_DIR"):
+        page.screenshot(path=Path(folder) / "quantagent-signals-empty-desktop.png", animations="disabled")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator(".nw-sidebar-overlay").click()
+    expect(page.locator(".nw-sidebar-overlay")).to_have_count(0)
+    expect(empty).to_be_in_viewport()
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    if folder:
+        page.screenshot(path=Path(folder) / "quantagent-signals-empty-mobile.png", animations="disabled")
+    page.close()
 
 def assert_reasoning_view(thought, expanded):
     geometry = thought.evaluate("""section => {

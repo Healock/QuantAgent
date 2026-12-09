@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Button } from '@heroui/button';
 import DisplayCard from '../napcat/components/display_card/container';
+import { InlineLoading } from '../napcat/page_loading';
 import SwitchCard from '../napcat/components/switch_card';
 import { ConfigInput, ConfigSelect } from '../napcat/components/network_edit/fields';
 import { getData } from '../api';
@@ -145,6 +146,6 @@ export default function AgentRuntimeSettings() {
   if (config.data) return <RuntimeForm value={config.data} />;
   return <DisplayCard title="Agent 运行配置"
     action={config.error && <Button data-nw-ui variant="flat" onPress={config.reload}>重试</Button>}>
-    {config.error ? <p role="alert" className="nw-error">{config.error}</p> : <p role="status">正在读取 Agent 运行配置…</p>}
+    {config.error ? <p role="alert" className="nw-error">{config.error}</p> : <InlineLoading />}
   </DisplayCard>;
 }

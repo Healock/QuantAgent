@@ -10,13 +10,14 @@ import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { motion, useReducedMotion } from 'framer-motion';
 import ChatInput from '../napcat/components/chat_input';
+import { CommandFeedback, CommandMenu, commandError, commands } from './chat-commands';
 import { activityPhaseLabel, isActivityRunning, useActivities } from '../system/activities';
 import { useResource } from '../useResource';
 import { QueryFeedback } from '../workspace';
 import { ConversationReply } from './conversation-reply';
 import { LineReveal } from './line-reveal';
 import { conversationRows, type Execution, type ToolExecution } from './conversation-execution';
-import { conversation, describePromptBudget, openRoleReply, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type ConversationEvent, type LiveReply, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
+import { conversation, describePromptBudget, executeRoleCommand, openRoleReply, roleTimeline, roleNames, roles, sendConversationMessage, sendRoleMessage, workLabels, workPath, workspacePath, type ChatState, type Command, type CommandResult, type ConversationEvent, type LiveReply, type Role, type RoleTimeline, type TimelineEvent, type TurnDiagnostic } from './api';
 
 const meetingStatus: Record<string, string> = { QUEUED: '等待运行', ANALYZING: '运行中', COMPLETED: '已完成', FAILED: '未完成' };
 const verdicts: Record<string, string> = { OBSERVED: '已记录观察', REVIEW_REQUESTED: '已发起评审', SUBMIT: '已记录提案', DEFER: '暂不提交', REJECT: '不提交' };
@@ -347,6 +348,9 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyError, setHistoryError] = useState('');
   const [draft, setDraft] = useState('');
+  const [commandChoice, setCommandChoice] = useState(0);
+  const [commandMenuDismissed, setCommandMenuDismissed] = useState(false);
+  const [commandResult, setCommandResult] = useState<CommandResult>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const timeline = useRef<HTMLDivElement>(null);
@@ -508,8 +512,43 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
     }
   }
 
+  const slash = /^\/(?:[a-z][a-z0-9_-]*)?$/i.test(draft.trim());
+  const commandPrefix = draft.trim().slice(1).toLowerCase();
+  const choices = slash ? commands.filter(({ name }) => name.startsWith(commandPrefix)) : [];
+  const menuOpen = !busy && !commandMenuDismissed && choices.length > 0;
+
+  function changeDraft(value: string) {
+    setDraft(value);
+    setCommandChoice(0);
+    setCommandMenuDismissed(false);
+  }
+
+  async function runCommand(name: Command) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setCommandResult(undefined);
+    try {
+      setCommandResult(await executeRoleCommand(groupId, role, name, work));
+      changeDraft('');
+    } catch (cause) {
+      setCommandMenuDismissed(true);
+      setError(cause instanceof Error ? commandError(cause.message) : '命令执行失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function send() {
-    if (!available || busy || !draft.trim()) return;
+    if (busy || !draft.trim()) return;
+    if (slash) {
+      const choice = menuOpen ? choices[commandChoice] : commands.find(({ name }) => name === commandPrefix);
+      if (choice) await runCommand(choice.name);
+      else setError('找不到这个对话命令。输入 / 查看可用命令。');
+      return;
+    }
+    if (!available) return;
+    setCommandResult(undefined);
     setBusy(true);
     setError('');
     try {
@@ -582,7 +621,21 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
     </motion.div>
     <div className="grid shrink-0 gap-1 border-t border-[var(--line-soft)] px-2 py-2 sm:px-3">
       {error && <p className="text-danger" role="alert">{error}</p>}
-      <ChatInput label={`发给${roleNames[role]}`} text={draft} onTextChange={setDraft} onSend={() => void send()} disabled={!available} busy={busy} />
+      {commandResult && <CommandFeedback result={commandResult} reasonText={code => reasons[code] ?? '任务已记录停止原因。'} />}
+      {menuOpen && <CommandMenu choices={choices} selected={commandChoice} onSelect={name => void runCommand(name)} />}
+      <ChatInput label={`发给${roleNames[role]}`} text={draft} onTextChange={changeDraft} onSend={() => void send()} disabled={false} busy={busy}
+        canSubmit={!!draft.trim() && (available || slash)} placeholder={available ? '输入消息，/ 查看命令' : '沙盒暂不可发送，/ 查看命令'}
+        onShortcut={event => {
+          if (!menuOpen) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setCommandMenuDismissed(true);
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const offset = event.key === 'ArrowDown' ? 1 : -1;
+            setCommandChoice(previous => (previous + choices.length + offset) % choices.length);
+          }
+        }} />
     </div>
   </section>;
 }

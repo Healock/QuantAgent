@@ -132,6 +132,7 @@ def exercise(url):
         conversation_previews = {}
         chat_states = {}
         chat_requests = []
+        command_requests = []
         active_items = []
         direct_messages = []
         backtest_requests = []
@@ -266,6 +267,21 @@ def exercise(url):
                 return route.fulfill(json={"status": "success", "data": data})
             if request.method == "GET" and path == "/api/agent-groups/architecture-options":
                 return route.fulfill(json={"status": "success", "data": [{"id": "dsh", "name": "DeepSeek Harness (DSH)", "status": "available" if worker_available else "pending_worker"}]})
+            if request.method == "POST" and path == "/api/agent-groups/group-1/roles/researcher/commands":
+                command_requests.append(request.post_data_json)
+                command = request.post_data_json["command"]
+                if command == "reset":
+                    return route.fulfill(status=409, json={"detail": "CHAT_CONTEXT_BUSY"})
+                if command == "context":
+                    return route.fulfill(json={"status": "success", "data": {"command": command, "data": {
+                        "summary": None, "recent": [{"speaker": "agent", "text": "之前核对了数据来源。"}],
+                        "reset": False, "messages": 1, "message_limit": 12, "estimated_tokens": 56,
+                        "token_limit": 3000, "metrics": None,
+                    }}})
+                assert command == "status"
+                return route.fulfill(json={"status": "success", "data": {"command": command, "data": {
+                    "status": "ANALYZING", "stage": "RUNNING", "last": "tool_call", "tool": "qa_market",
+                }}})
             if request.method == "POST" and path == "/api/agent-groups/group-1/roles/judge/messages":
                 direct_messages.append(request.post_data_json)
                 return route.fulfill(status=202, json={"status": "success", "data": {"id": "direct-1"}})
@@ -753,6 +769,27 @@ def exercise(url):
         expect(left.get_by_text("在线", exact=True)).to_be_visible(timeout=8000)
         prompt = left.get_by_role("textbox", name="发给研究员")
         expect(prompt).to_be_enabled()
+        prompt.fill("/")
+        menu = left.get_by_role("group", name="对话命令")
+        expect(menu.get_by_role("button")).to_have_count(5)
+        expect(menu.get_by_text("/compare", exact=True)).to_have_count(0)
+        prompt.press("Escape")
+        expect(menu).not_to_be_visible()
+        prompt.fill("/s")
+        prompt.press("Enter")
+        expect(left.get_by_text("最近动作 · 调用工具 qa_market", exact=True)).to_be_visible()
+        expect(prompt).to_have_value("")
+        prompt.fill("/")
+        prompt.press("ArrowDown")
+        prompt.press("Enter")
+        expect(left.get_by_role("alert").get_by_text("完成后可调整对话上下文。", exact=False)).to_be_visible()
+        prompt.fill("/context")
+        menu.get_by_role("button", name="/context", exact=False).click()
+        left.get_by_text("查看将带入的对话", exact=True).click()
+        expect(left.get_by_text("之前核对了数据来源。", exact=False)).to_be_visible()
+        assert [item["command"] for item in command_requests] == ["status", "reset", "context"]
+        assert all("work_id" in item for item in command_requests)
+        assert chat_requests == []
         prompt.fill("你依据哪根 K 线？")
         left.get_by_role("tab", name="独立复核员").click()
         expect(left.get_by_role("textbox", name="发给独立复核员")).to_be_enabled()

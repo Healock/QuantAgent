@@ -1529,3 +1529,144 @@ async def test_interrupted_workspace_job_records_a_terminal_revision(world):
     assert await Revision.filter(document_id=job.document_id).count() == 2
     interrupted = await Revision.get(document_id=job.document_id, revision=2)
     assert interrupted.body == '{"status":"INTERRUPTED"}'
+
+
+async def test_role_context_commands_preserve_history_and_prevent_old_reply_context(world):
+    from quantagent.models import AgentGroupConversationEvent as Event
+    from quantagent.services.agent_group_commands import chat_memory
+    from quantagent.services.agent_runtime_config import MemoryPolicy
+    from quantagent.services.deepseek_harness import Role
+
+    await AgentGroup.filter(id=world.group.id).update(architecture_id="dsh")
+    old = await AgentGroupResearch.create(group=world.group, runtime="dsh", status="COMPLETED", as_of=BAR)
+    for role in (Role.RESEARCHER, Role.REVIEWER):
+        await Event.create(group=world.group, meeting_id=old.id, role=role.value, kind="message", data={"text": "past"})
+    url = f"/api/agent-groups/{world.group.id}"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://test") as client:
+        commands = f"{url}/roles/researcher/commands"
+        assert (await client.post(commands, json={"command": "context"})).json()["data"]["data"]["messages"] == 1
+        assert (await client.post(commands, json={"command": "compare"})).status_code == 422
+        assert (await client.post(f"{url}/roles/researcher/messages", json={"text": "/compact"})).status_code == 422
+        assert (await client.post(commands, json={"command": "reset", "work_id": str(old.id)})).status_code == 200
+        await Event.create(group=world.group, meeting_id=old.id, role="researcher", kind="message", data={"text": "new"})
+        # The selected work cannot bypass the reset, even if it contains deliberately included post-enqueue messages.
+        memory = await chat_memory(world.group.id, Role.RESEARCHER, MemoryPolicy(), before=BAR, reply_to=old.id)
+        assert memory.payload == {"recent": [{"speaker": "agent", "text": "new"}]}
+        other = await chat_memory(world.group.id, Role.REVIEWER, MemoryPolicy())
+        assert other.payload == {"recent": [{"speaker": "agent", "text": "past"}]}
+        events = (await client.get(f"{url}/timeline/researcher")).json()["data"]["events"]
+        assert [event["data"]["text"] for event in events] == ["past", "new"]
+
+
+async def test_role_compaction_commits_only_reducing_current_memory(world, monkeypatch):
+    from quantagent.models import AgentGroupConversationEvent as Event
+    from quantagent.services import agent_group_commands as commands
+    from quantagent.services.agent_runtime_config import AgentRuntimeConfig
+    from quantagent.services.deepseek_harness import Role
+
+    role = Role.RESEARCHER
+    await AgentGroup.filter(id=world.group.id).update(architecture_id="dsh")
+    work = await AgentGroupResearch.create(group=world.group, runtime="dsh", status="COMPLETED", as_of=BAR)
+    for index in range(7):
+        await Event.create(group=world.group, meeting_id=work.id, role=role.value, kind="message",
+                           data={"text": f"{index}: " + "source checked " * 18})
+    runtime = AgentRuntimeConfig()
+    monkeypatch.setattr(commands, "load_runtime_config", lambda: runtime)
+    original = await commands.chat_memory(world.group.id, role, runtime.memory)
+
+    async def invalid(*_, **__):
+        raise contract.GroupError("CHAT_COMPACTION_INVALID")
+
+    monkeypatch.setattr(commands.dsh_sandbox, "summarize_chat", invalid)
+    with pytest.raises(contract.GroupError, match="CHAT_COMPACTION_INVALID"):
+        await commands.mutate_context(world.group.id, role, "compact")
+    assert (await commands.chat_memory(world.group.id, role, runtime.memory)).payload == original.payload
+
+    async def summary(_, memory, *, max_bytes):
+        assert len(memory["recent"]) == 3 and max_bytes > 100
+        return "已核对资料来源，保留近期原文供核验。"
+
+    monkeypatch.setattr(commands.dsh_sandbox, "summarize_chat", summary)
+    result = await commands.mutate_context(world.group.id, role, "compact")
+    compacted = await commands.chat_memory(world.group.id, role, runtime.memory)
+    assert result == {"changed": True, "before": original.estimated_tokens, "after": compacted.estimated_tokens}
+    assert compacted.summary and compacted.records == original.records[-4:]
+    assert result["after"] < result["before"]
+
+    async def concurrent_reset(*_, **__):
+        await commands.mutate_context(world.group.id, role, "reset")
+        return "This summary has become stale."
+
+    monkeypatch.setattr(commands.dsh_sandbox, "summarize_chat", concurrent_reset)
+    with pytest.raises(contract.GroupError, match="CHAT_CONTEXT_CHANGED"):
+        await commands.mutate_context(world.group.id, role, "compact")
+    assert (await commands.chat_memory(world.group.id, role, runtime.memory)).payload == {"recent": []}
+
+
+async def test_read_only_commands_report_available_records_during_research(world):
+    from quantagent.models import AgentGroupConversationEvent as Event
+    from quantagent.services.agent_group_commands import run_command
+    from quantagent.services.agent_group_conversations import record_conversation_event
+    from quantagent.services.deepseek_harness import HarnessEvent, Role, role_session_id
+
+    group, role = world.group, Role.RESEARCHER
+    await AgentGroup.filter(id=group.id).update(architecture_id="dsh")
+    work = await AgentGroupResearch.create(group=group, runtime="dsh", work_kind="study", status="ANALYZING", as_of=BAR,
+        stages={role.value: {"status": "RUNNING", "initial": {"evidence": ["market"]}}},
+        context={"evidence_manifest": {"entries": [{"scope": "supplied", "key": "market"}]}})
+    session = role_session_id(group.id, role)
+
+    async def trace(method, **data):
+        await record_conversation_event(group.id, work.id, HarnessEvent(method, session, data))
+
+    await trace("tool/call", callId="one", name="read", arguments='{"file_path":"/workspace/evidence.json"}')
+    await trace("tool/result", toolCallId="one", text="file slice", failed=False)
+    await trace("tool/call", callId="two", name="qa_market", arguments='{"operation":"read","key":"market:archive"}')
+    await trace("tool/result", toolCallId="two", text="rejection", failed=True)
+    await trace("tool/call", callId="three", name="qa_news", arguments='{"operation":"read","key":"news:archive"}')
+    await trace("tool/result", toolCallId="three", text="record", failed=False)
+    assert await run_command(group.id, role, "evidence", work.id) == {
+        "file_read": True, "read_keys": ["news:archive"], "references": ["market"], "keys": ["market"], "has_manifest": True,
+    }
+    await Event.create(group=group, meeting_id=work.id, role=role.value, kind="model_request",
+        data={"input_tokens": 1200, "regular_limit": 60, "regular_calls": 3,
+              "runtime_config": {"context": {"context_window": 128000}}})
+    context = await run_command(group.id, role, "context", work.id)
+    assert (context["metrics"]["input_tokens"], context["metrics"]["window"], context["metrics"]["remaining"]) == (1200, 128000, 57)
+    status = await run_command(group.id, role, "status", work.id)
+    assert (status["status"], status["stage"], status["last"]) == ("ANALYZING", "RUNNING", "model_request")
+    for command in ("reset", "compact"):
+        with pytest.raises(contract.GroupError, match="CHAT_CONTEXT_BUSY"):
+            await run_command(group.id, role, command, work.id)
+
+
+@pytest.mark.parametrize("protocol,url,reply", [
+    ("google", "https://generativelanguage.googleapis.com/v1beta/models/fixture:streamGenerateContent", {
+        "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "summary"}]}}],
+    }),
+    ("deepseek-official", "https://api.deepseek.com/anthropic/v1/messages", {
+        "stop_reason": "end_turn", "content": [{"type": "text", "text": "summary"}],
+    }),
+    ("qa-compatible", "https://openrouter.ai/api/v1/chat/completions", {
+        "choices": [{"finish_reason": "stop", "message": {"content": "summary"}}],
+    }),
+])
+async def test_qa_chat_summary_uses_one_bounded_model_request(monkeypatch, protocol, url, reply):
+    from quantagent.services import dsh_sandbox
+
+    async def destination(_):
+        return dsh_sandbox.Destination(protocol, "fixture", url, ""), "fixture-secret"
+
+    monkeypatch.setattr(dsh_sandbox, "load_destination", destination)
+    posts = []
+
+    def answer(request):
+        posts.append(request)
+        return httpx.Response(200, json=reply)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(dsh_sandbox.httpx, "AsyncClient", lambda **_: client)
+    summary = await dsh_sandbox.summarize_chat({"provider_id": "fixture"}, {"recent": [{"text": "earlier"}]}, max_bytes=300)
+    assert summary == "summary" and len(posts) == 1
+    assert str(posts[0].url) == url.replace(":streamGenerateContent", ":generateContent")
+    assert b'"tools"' not in posts[0].content and "fixture-secret" not in posts[0].content.decode()

@@ -1,17 +1,37 @@
 from __future__ import annotations
 
+import json
+import re
 from uuid import UUID
 
 from tortoise.expressions import Subquery
 
 from quantagent.models import AgentGroupConversationEvent, AgentGroupResearch
 from quantagent.services.agent_group_chat import active_role_chat, chat_states
+from quantagent.services.agent_group_commands import CONTEXT_BOUNDARY
 from quantagent.services.agent_group_contract import utc
 from quantagent.services.agent_tool_mcp import logical_tool_name
 from quantagent.services.dsh_live_reply import clear_reply, finish_message, live_reply
 from quantagent.services.deepseek_harness import DeepSeekHarness, HarnessEvent, Role, role_session_id
 
 FRAMEWORKS = ({"id": "dsh", "name": "DeepSeek Harness (DSH)", "status": "pending_worker"},)
+
+
+def evidence_target(name, raw):
+    # Persist only an allowlisted evidence identifier, never arbitrary tool arguments.
+    try:
+        args = json.loads(raw or "")
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(args, dict):
+        return None
+    if name == "read" and args.get("file_path") in ("evidence.json", "/workspace/evidence.json"):
+        return "/workspace/evidence.json"
+    if name in {"qa_market", "qa_news", "qa_macro", "qa_factor_compute"} and args.get("operation") == "read":
+        key = args.get("key")
+        if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9:_./-]{1,160}", key):
+            return key
+    return None
 
 
 def public_conversation_event(group_id: UUID, event: HarnessEvent) -> tuple[Role, str, dict] | None:
@@ -25,6 +45,8 @@ def public_conversation_event(group_id: UUID, event: HarnessEvent) -> tuple[Role
         data = {"name": logical_tool_name(event.data["name"])[:200]}
         if isinstance(call_id := event.data.get("callId"), str) and call_id:
             data["call_id"] = call_id[:200]
+            if (target := evidence_target(data["name"], event.data.get("arguments"))) is not None:
+                data["evidence_target"] = target
         return role, "tool_call", data
     if event.method == "tool/result" and isinstance(event.data.get("text"), str):
         data = {"text": event.data["text"][:8_000], "failed": event.data.get("failed") is True}
@@ -59,7 +81,7 @@ async def collect_conversation_events(harness: DeepSeekHarness, meeting_id: UUID
 
 async def latest_conversation(group_id: UUID, work_id: UUID | None = None, role: Role | None = None, *,
                               summary_only: bool = False) -> dict:
-    events = AgentGroupConversationEvent.filter(group_id=group_id)
+    events = AgentGroupConversationEvent.filter(group_id=group_id).exclude(kind=CONTEXT_BOUNDARY)
     query = AgentGroupResearch.filter(group_id=group_id, runtime="dsh")
     if work_id is not None:
         query = query.filter(id=work_id)
@@ -119,7 +141,7 @@ TIMELINE_PAGE_SIZE = 80
 async def role_timeline(group_id: UUID, role: Role, *, work_id: UUID | None = None, before: int | None = None):
     """A member's durable public events and the current reply preview."""
     snapshot = live_reply(group_id, role, work_id) if before is None else None
-    events = AgentGroupConversationEvent.filter(group_id=group_id, role=role.value)
+    events = AgentGroupConversationEvent.filter(group_id=group_id, role=role.value).exclude(kind=CONTEXT_BOUNDARY)
     if work_id is not None:
         events = events.filter(meeting_id=work_id)
     if before is not None:

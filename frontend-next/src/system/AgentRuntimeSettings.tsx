@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '@heroui/button';
 import DisplayCard from '../napcat/components/display_card/container';
 import SwitchCard from '../napcat/components/switch_card';
@@ -28,6 +28,8 @@ type Provider = { id: string; name: string; last_models: string[] };
 const load = (url: string, signal: AbortSignal) => getData<Runtime>(url, signal);
 const loadProviders = (url: string, signal: AbortSignal) => getData<Provider[]>(url, signal);
 const fieldsClass = 'grid gap-3 sm:grid-cols-2';
+// The inset stroke does not add to the footer's 16px inset: 24px − 16px = 8px.
+const runtimeCardClass = 'rounded-3xl !border-0 ring-inset ring-[0.5px] ring-[var(--line-soft)]';
 
 function NumberFields<K extends string>({ scope, labels, value }: { scope: string; labels: Record<K, string>; value: Record<NoInfer<K>, number> }) {
   return <div className={fieldsClass}>{(Object.keys(labels) as K[]).map(key => <ConfigInput key={key}
@@ -73,6 +75,7 @@ function RuntimeForm({ value }: { value: Runtime }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const providers = useResource(providersPath, loadProviders);
+  const formId = useId();
 
   async function save(form: FormData) {
     setBusy(true); setNotice(''); setError('');
@@ -91,53 +94,59 @@ function RuntimeForm({ value }: { value: Runtime }) {
     } finally { setBusy(false); }
   }
 
-  return <form className="grid gap-4" onSubmit={event => { event.preventDefault(); if (!busy) void save(new FormData(event.currentTarget)); }}>
-    <p className="qa-muted">普通对话和研究分别使用各自的预算。每个角色阶段另保留 1 次收尾调用；已给出有效结论时不使用。</p>
-    <fieldset className="grid gap-2" disabled={busy}>
-      <legend className="mb-2 font-semibold">普通对话</legend>
-      <NumberFields scope="chat" labels={stageFields} value={value.chat} />
-    </fieldset>
-    <fieldset className="grid gap-2" disabled={busy}>
-      <legend className="mb-2 font-semibold">研究与评审</legend>
-      <NumberFields scope="research" labels={stageFields} value={value.research} />
-    </fieldset>
-    <details className="border-t border-[var(--line-soft)] pt-3">
-      <summary className="cursor-pointer font-semibold">高级设置 · 模型窗口、压缩与记忆</summary>
-      <div className="grid gap-4 py-3">
-        <fieldset className="grid gap-2" disabled={busy}>
-          <legend className="mb-2 font-semibold">未知模型的默认策略</legend>
-          <p className="qa-muted">窗口只是平台使用预算，不代表供应商的真实容量。已识别的官方 DeepSeek 模型使用其内置窗口，可通过下方覆盖。</p>
-          <ContextFields scope="fallback" value={value.fallback} />
-        </fieldset>
-        {entries.map(({ id, entry }, index) => <fieldset key={id} className="grid gap-2 border-t border-[var(--line-soft)] pt-2" disabled={busy}>
-          <legend className="font-semibold">模型配置 {index + 1}</legend>
-          <ModelFields entry={entry} scope={`model.${id}`} providers={providers.data ?? []} />
-          <div><Button data-nw-ui size="sm" variant="flat" onPress={() => setEntries(items => items.filter(item => item.id !== id))}>
-            移除此模型配置
-          </Button></div>
-        </fieldset>)}
-        <div><Button data-nw-ui size="sm" variant="flat" isDisabled={busy || !providers.data?.length || entries.length >= 100}
-          onPress={() => { setEntries(items => [...items, { id: nextId, entry: { ...value.fallback, provider_id: '', model: '' } }]); setNextId(nextId + 1); }}>
-          添加模型配置
-        </Button>{providers.error && <p role="alert" className="nw-error">无法读取模型供应商：{providers.error}
-          <Button data-nw-ui size="sm" variant="light" onPress={providers.reload}>重试</Button></p>}</div>
-        <fieldset className="grid gap-2 border-t border-[var(--line-soft)] pt-2" disabled={busy}>
-          <legend className="font-semibold">跨任务记忆</legend>
-          <NumberFields scope="memory" labels={memoryFields} value={value.memory} />
-          <p className="qa-muted">记忆仅供参考，不作为当轮证据；已发布的历史资料仍可通过共享工作区查阅。</p>
-        </fieldset>
-      </div>
-    </details>
-    <div><Button data-nw-ui type="submit" color="primary" isLoading={busy} isDisabled={busy}>保存运行配置</Button></div>
-    {notice && <p role="status">{notice}</p>}
-    {error && <p role="alert" className="nw-error">{error}</p>}
-  </form>;
+  return <DisplayCard title="Agent 运行配置" className={runtimeCardClass} action={
+    <Button data-nw-ui type="submit" form={formId} color="primary" radius="sm" isLoading={busy} isDisabled={busy}>
+      保存运行配置
+    </Button>
+  }>
+    <form id={formId} className="grid gap-4" onSubmit={event => { event.preventDefault(); if (!busy) void save(new FormData(event.currentTarget)); }}>
+      <p className="qa-muted">普通对话和研究分别使用各自的预算。每个角色阶段另保留 1 次收尾调用；已给出有效结论时不使用。</p>
+      <fieldset className="grid gap-2" disabled={busy}>
+        <legend className="mb-2 font-semibold">普通对话</legend>
+        <NumberFields scope="chat" labels={stageFields} value={value.chat} />
+      </fieldset>
+      <fieldset className="grid gap-2" disabled={busy}>
+        <legend className="mb-2 font-semibold">研究与评审</legend>
+        <NumberFields scope="research" labels={stageFields} value={value.research} />
+      </fieldset>
+      <details className="border-t border-[var(--line-soft)] pt-3">
+        <summary className="cursor-pointer font-semibold">高级设置 · 模型窗口、压缩与记忆</summary>
+        <div className="grid gap-4 py-3">
+          <fieldset className="grid gap-2" disabled={busy}>
+            <legend className="mb-2 font-semibold">未知模型的默认策略</legend>
+            <p className="qa-muted">窗口只是平台使用预算，不代表供应商的真实容量。已识别的官方 DeepSeek 模型使用其内置窗口，可通过下方覆盖。</p>
+            <ContextFields scope="fallback" value={value.fallback} />
+          </fieldset>
+          {entries.map(({ id, entry }, index) => <fieldset key={id} className="grid gap-2 border-t border-[var(--line-soft)] pt-2" disabled={busy}>
+            <legend className="font-semibold">模型配置 {index + 1}</legend>
+            <ModelFields entry={entry} scope={`model.${id}`} providers={providers.data ?? []} />
+            <div><Button data-nw-ui size="sm" variant="flat" onPress={() => setEntries(items => items.filter(item => item.id !== id))}>
+              移除此模型配置
+            </Button></div>
+          </fieldset>)}
+          <div><Button data-nw-ui size="sm" variant="flat" isDisabled={busy || !providers.data?.length || entries.length >= 100}
+            onPress={() => { setEntries(items => [...items, { id: nextId, entry: { ...value.fallback, provider_id: '', model: '' } }]); setNextId(nextId + 1); }}>
+            添加模型配置
+          </Button>{providers.error && <p role="alert" className="nw-error">无法读取模型供应商：{providers.error}
+            <Button data-nw-ui size="sm" variant="light" onPress={providers.reload}>重试</Button></p>}</div>
+          <fieldset className="grid gap-2 border-t border-[var(--line-soft)] pt-2" disabled={busy}>
+            <legend className="font-semibold">跨任务记忆</legend>
+            <NumberFields scope="memory" labels={memoryFields} value={value.memory} />
+            <p className="qa-muted">记忆仅供参考，不作为当轮证据；已发布的历史资料仍可通过共享工作区查阅。</p>
+          </fieldset>
+        </div>
+      </details>
+      {notice && <p role="status">{notice}</p>}
+      {error && <p role="alert" className="nw-error">{error}</p>}
+    </form>
+  </DisplayCard>;
 }
 
 export default function AgentRuntimeSettings() {
   const config = useResource(path, load);
-  return <DisplayCard title="Agent 运行配置">
-    {config.data ? <RuntimeForm value={config.data} /> : config.error ? <div className="grid gap-2">
+  if (config.data) return <RuntimeForm value={config.data} />;
+  return <DisplayCard title="Agent 运行配置" className={runtimeCardClass}>
+    {config.error ? <div className="grid gap-2">
       <p role="alert" className="nw-error">{config.error}</p>
       <div><Button data-nw-ui variant="flat" onPress={config.reload}>重试</Button></div>
     </div> : <p role="status">正在读取 Agent 运行配置…</p>}

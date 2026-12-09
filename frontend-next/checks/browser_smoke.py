@@ -1591,7 +1591,25 @@ def exercise_login(browser, url, errors):
     page.get_by_role("button", name="登录", exact=True).click()
     expect(page).to_have_url(f"{url}/system")
     expect(page.get_by_role("button", name="显示时区", exact=False)).to_be_visible()
-    form = page.locator("form").filter(has=page.get_by_role("button", name="保存运行配置"))
+    save_button = page.get_by_role("button", name="保存运行配置")
+    form = page.locator(".napcat-surface").filter(has=save_button).locator("form")
+    expect(save_button).to_be_visible()
+    for width in (390, 1280):
+        page.set_viewport_size({"width": width, "height": 844})
+        corners = save_button.evaluate("""button => {
+            const card = button.closest('.napcat-surface');
+            const outer = card.getBoundingClientRect();
+            const inner = button.getBoundingClientRect();
+            return {
+                left: inner.left - outer.left,
+                bottom: outer.bottom - inner.bottom,
+                outerRadius: parseFloat(getComputedStyle(card).borderBottomLeftRadius),
+                innerRadius: parseFloat(getComputedStyle(button).borderBottomLeftRadius),
+            };
+        }""")
+        for inset in (corners["left"], corners["bottom"]):
+            assert abs(corners["outerRadius"] - (inset + corners["innerRadius"])) < 0.1, corners
+    page.set_viewport_size({"width": 390, "height": 844})
     calls = form.get_by_role("group", name="研究与评审").get_by_label("常规调用次数")
     expect(calls).to_have_value("60")
     calls.fill("80")
@@ -1623,7 +1641,7 @@ def exercise_login(browser, url, errors):
     switch.press("Space")
     expect(switch).not_to_be_checked()
     expect(track).not_to_have_css("background-color", selected_bg)
-    form.get_by_role("button", name="保存运行配置").click()
+    save_button.click()
     expect(form.get_by_role("status")).to_contain_text("仅对新运行生效")
     assert saved_runtime[-1]["research"]["calls"] == 80
     assert saved_runtime[-1]["fallback"]["auto_compact"] is True

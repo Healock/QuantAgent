@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -25,6 +26,7 @@ from quantagent.models import (
     BotStatus,
     BotStrategyVersion,
 )
+from quantagent.services.agent_group_commands import Command, run_command
 from quantagent.services.agent_group_contract import (
     Contract,
     GroupConfig,
@@ -183,9 +185,15 @@ class ConversationMessage(Contract):
         return value.strip() if isinstance(value, str) else value
 
 
+def require_chat_message(text):
+    if re.fullmatch(r"/[A-Za-z][A-Za-z0-9_-]*|/", text):
+        raise HTTPException(422, "请从对话输入框的命令菜单执行斜杠命令。")
+
+
 @router.post("/{group_id}/conversation/{meeting_id}/{role}/messages", status_code=202)
 async def group_conversation_message(group_id: UUID, meeting_id: UUID, role: Role, payload: ConversationMessage):
     await get_group(group_id)
+    require_chat_message(payload.text)
     try:
         event_id = await send_message(group_id, meeting_id, role, payload.text)
     except GroupError as exc:
@@ -208,7 +216,23 @@ class RoleMessage(ConversationMessage):
 
 @router.post("/{group_id}/roles/{role}/messages", status_code=202)
 async def role_message(group_id: UUID, role: Role, payload: RoleMessage):
+    require_chat_message(payload.text)
     return await queue_work(group_id, "chat", role=role, text=payload.text, reply_to=payload.reply_to)
+
+
+class RoleCommand(Contract):
+    command: Command
+    work_id: UUID | None = None
+
+
+@router.post("/{group_id}/roles/{role}/commands")
+async def group_role_command(group_id: UUID, role: Role, payload: RoleCommand):
+    await get_group(group_id)
+    try:
+        data = await run_command(group_id, role, payload.command, payload.work_id)
+        return ok({"command": payload.command, "data": data})
+    except GroupError as exc:
+        raise HTTPException(409, str(exc)) from None
 
 
 class ResearchTopic(ConversationMessage):

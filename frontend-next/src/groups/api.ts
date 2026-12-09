@@ -97,6 +97,21 @@ export const sendRoleMessage = (group: string, role: Role, text: string, replyTo
   write(`${base}/${encodeURIComponent(group)}/roles/${role}/messages`, 'POST', { text, reply_to: replyTo });
 export const sendConversationMessage = (group: string, meeting: string, role: Role, text: string) =>
   write(`${base}/${encodeURIComponent(group)}/conversation/${encodeURIComponent(meeting)}/${role}/messages`, 'POST', { text });
+export type Command = 'context' | 'reset' | 'compact' | 'status' | 'evidence';
+export type CommandResult =
+  | { command: 'context'; data: { summary: string | null; recent: { speaker: 'user' | 'agent'; text: string }[];
+      reset: boolean; messages: number; message_limit: number;
+      estimated_tokens: number; token_limit: number; metrics: { input_tokens: number | null; output_tokens: number | null; window: number | null;
+        remaining: number | null; final_used: boolean; at: string } | null } }
+  | { command: 'reset'; data: { changed: boolean } }
+  | { command: 'compact'; data: { changed: boolean; before: number; after: number } }
+  | { command: 'status'; data: { status: string | null; stage?: string | null; reason?: string;
+      phase?: string | null; last?: string | null; tool?: string | null } }
+  | { command: 'evidence'; data: { file_read: boolean; keys: string[]; read_keys: string[];
+      references: string[]; has_manifest: boolean } | null };
+export function executeRoleCommand(group: string, role: Role, command: Command, work: string | null): Promise<CommandResult> {
+  return write(`${base}/${encodeURIComponent(group)}/roles/${role}/commands`, 'POST', { command, work_id: work });
+}
 export const groupRuns = (id: string, signal: AbortSignal) => getData<Run[]>(`${base}/${encodeURIComponent(id)}/runs`, signal);
 export const runDetail = (key: string, signal: AbortSignal) => {
   const [group, run] = key.split('/').map(encodeURIComponent);

@@ -43,3 +43,4 @@
 | 小组对话 · Markdown | `components/tailwind_markdown.tsx` | 复用 NapCat 的 React Markdown 和 GFM 渲染方式，按消息气泡密度调整排版。 |
 | 小组对话 · 滚动条和思考预览 | `reference/napcat-webui/src/styles/globals.css`、`onebot/message.jsx` | 复用模板的细圆角滚动条与选区样式，以现有 Plum 主题配色。思考过程默认展示末六个渲染行，长文本沿用现有明细的展开样式。 |
 | 系统管理 · Agent 运行配置 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx` | 复用模板卡片、数字字段、模型选择、HeroUI 开关和按钮；高级选项用现有明细交互展开。 |
+| 小组对话 · 斜杠命令 | `components/chat_input/`、NapCat `napcat-surface` 与 HeroUI Button | 复用聊天输入框、模板表面和轻量按钮显示命令与反馈，支持键盘选择。 |

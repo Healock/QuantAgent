@@ -3,7 +3,7 @@ import { getData } from '../api';
 import type { PromptBudget, Role } from '../groups/api';
 
 const phases: Record<string, string> = { preparing: '准备中', generating: '生成中', tool_running: '调用工具', waiting_for_model: '等待模型',
-  validating: '校验策略', backtesting: '运行回测', retrying: '重试中', completed: '已完成', failed: '失败', interrupted: '已中断',
+  finalizing: '正在基于现有证据总结', validating: '校验策略', backtesting: '运行回测', retrying: '重试中', completed: '已完成', failed: '失败', interrupted: '已中断',
   cancelled: '已取消', unknown: '结果未知' };
 const terminal = new Set(['completed', 'failed', 'interrupted', 'cancelled', 'unknown']);
 type Activity = { run_id: string; revision: number; group_id: string; group_name: string; target_id: string; role?: Role;

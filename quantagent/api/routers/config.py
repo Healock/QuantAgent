@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from quantagent.services.agent_runtime_config import AgentRuntimeConfig, load_runtime_config
 from quantagent.services.mock_market import DEFAULT_MOCK_SCENARIO, serialize_mock_scenarios
 from quantagent.services.config_files import write_quantagent_config
 from quantagent.services.display_time import get_display_timezone, valid_display_timezone
@@ -347,3 +348,15 @@ async def update_openclaw_runtime_config(payload: OpenClawRuntimePayload):
         os.environ[key] = str(value)
     write_quantagent_config({"openclaw_runtime_defaults": _openclaw_runtime_values()})
     return {"status": "success", "message": "OpenClaw runtime saved. Restart running Bots to apply sandbox env.", "data": _openclaw_runtime_values()}
+
+
+@router.get("/agent-runtime")
+async def get_agent_runtime_config():
+    return {"status": "success", "data": load_runtime_config().model_dump()}
+
+
+@router.put("/agent-runtime")
+async def update_agent_runtime_config(payload: AgentRuntimeConfig):
+    config = payload.model_dump()
+    write_quantagent_config({"agent_runtime": config})
+    return {"status": "success", "data": config}

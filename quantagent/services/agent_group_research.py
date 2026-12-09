@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from time import monotonic
 from types import SimpleNamespace
+from uuid import UUID
 
 from pydantic import Field
 
@@ -17,6 +18,7 @@ from quantagent.services.news_context import news_context_for_bot
 log = logging.getLogger(__name__)
 ACTIVE = ("QUEUED", "ANALYZING")
 WINDOW = 60
+active_dsh_work: set[UUID] = set()
 
 
 def now():
@@ -65,7 +67,11 @@ async def work_research(research_id):
     if row.runtime == "dsh":
         from quantagent.services.agent_group_dsh import work_meeting
 
-        await work_meeting(row)
+        active_dsh_work.add(row.id)
+        try:
+            await work_meeting(row)
+        finally:
+            active_dsh_work.discard(row.id)
         return
     role = None
     started = monotonic()

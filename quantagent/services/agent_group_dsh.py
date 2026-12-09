@@ -169,7 +169,8 @@ async def complete_turn(harness, row, role, task, *, schema=None, refs=None, act
     """Retry an ended turn in the same role session, not the meeting or its tool calls."""
     prompt = task
     observed_reads = set()
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    runtime = getattr(harness, "runtime_budget", None)
+    for attempt in range(1, MAX_ATTEMPTS + 2):
         if len(prompt) > PROMPT_CHAR_LIMIT:
             raise TurnFailure("DSH_PROMPT_TOO_LONG", {"end_kind": "preflight", "prompt_chars": len(prompt),
                                                       "limit_chars": PROMPT_CHAR_LIMIT})
@@ -178,7 +179,7 @@ async def complete_turn(harness, row, role, task, *, schema=None, refs=None, act
             observed_reads.update(reads)
             if harness.model_failure:
                 raise TurnFailure(harness.model_failure, {"end_kind": "completed"})
-            if failed_tools:
+            if failed_tools and not (runtime and runtime.final_used):
                 raise IncompleteReply("DSH_TOOL_CALL_FAILED", "Unresolved tool errors: " + ", ".join(failed_tools) +
                     ". Review the tool results. Fix the arguments or retry only failed calls. "
                     "If a tool is optional and cannot be used, continue without claiming its result.")
@@ -193,7 +194,13 @@ async def complete_turn(harness, row, role, task, *, schema=None, refs=None, act
             if check is not None:
                 await check(output)
             return output
+        except TimeoutError as exc:
+            if runtime and runtime.final_used:
+                raise TurnFailure("DSH_MODEL_FINAL_FAILED", {"end_kind": "error", "final_cause": "DSH_ROLE_TIMEOUT"}) from exc
+            raise
         except (IncompleteReply, TurnFailure) as exc:
+            if runtime and runtime.final_used:
+                raise TurnFailure("DSH_MODEL_FINAL_FAILED", {"end_kind": "error", "final_cause": str(exc)}) from exc
             if isinstance(exc, TurnFailure) and not (
                 exc.diagnostic.get("end_kind") in {"error", "completed"}
                 and exc.diagnostic.get("error_code") not in NONRETRYABLE_TURN
@@ -201,13 +208,14 @@ async def complete_turn(harness, row, role, task, *, schema=None, refs=None, act
                      and exc.diagnostic.get("error_code") in RETRYABLE_TURN))
             ):
                 raise
-            if attempt == MAX_ATTEMPTS:
+            if attempt >= MAX_ATTEMPTS and not (attempt == MAX_ATTEMPTS and runtime and runtime.reserve_reason()):
                 raise
             feedback = exc.feedback if isinstance(exc, IncompleteReply) else f"The model response was interrupted ({exc})."
-            await stage_event(row, role, "retrying", reason=str(exc), attempt=attempt + 1, max_attempts=MAX_ATTEMPTS)
-            if activity:
-                activity.update("retrying")
-            await retry_delay(str(exc), attempt)
+            if not (runtime and runtime.reserve_reason()):
+                await stage_event(row, role, "retrying", reason=str(exc), attempt=attempt + 1, max_attempts=MAX_ATTEMPTS)
+                if activity:
+                    activity.update("retrying")
+                await retry_delay(str(exc), attempt)
             prompt = (f"Your previous attempt did not complete the task. {feedback}\n"
                       "Continue the same task without changing prior locked judgments. Reuse successful tool results; "
                       "do not repeat successful writes or backtests. Follow the original task and output requirements.")
@@ -243,7 +251,8 @@ async def session_turn(harness, row, role, text, *, activity=None):
     failed_tools = set()
     input_calls = {}
     observed_reads = set()
-    async with asyncio.timeout(240 if activity else TIMEOUT):
+    runtime = getattr(harness, "runtime_budget", None)
+    async with asyncio.timeout(max(0, runtime.time_left()) if runtime else 240 if activity else TIMEOUT):
         await harness.prompt(role, text)
         while True:
             event = await harness.next_event()
@@ -292,6 +301,8 @@ async def session_turn(harness, row, role, text, *, activity=None):
                 await harness.wait_idle(role, timeout=5)
                 if event.data.get("reason") != "completed":
                     code = harness.model_failure or "DSH_TURN_FAILED"
+                    if event.data.get("error_code") == "CONTEXT_WINDOW_EXCEEDED":
+                        code = "DSH_MODEL_CONTEXT_OVERFLOW"
                     diagnostic = {"end_kind": event.data.get("reason", "unknown"), **{
                         key: event.data[key] for key in ("turn", "error_code", "cancel_kind") if key in event.data
                     }}

@@ -177,7 +177,7 @@ def tool_result(text, *, failed=False):
     return {"content": [{"type": "text", "text": text}], "isError": failed}
 
 
-def mount_mcp(app, tools):
+def mount_mcp(app, tools, *, blocked=lambda: False):
     """Mount one MCP session for this private, role-bound broker, not a public API."""
     negotiated = ready = False
 
@@ -220,6 +220,8 @@ def mount_mcp(app, tools):
                 return rpc_error(request_id, -32602, "Unknown tool or invalid arguments")
             try:
                 async with tools.lock:
+                    if blocked():
+                        raise ToolRejection("DSH_FINAL_TOOLS_DISABLED", "Use the evidence already retrieved to finish.")
                     arguments = params.get("arguments", {})
                     if arguments.get("operation") not in tools.mcp_operations(name):
                         domain = (name[3:].upper() if name in {MARKET, MACRO, NEWS} else

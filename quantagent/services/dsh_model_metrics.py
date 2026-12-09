@@ -34,6 +34,11 @@ class ModelRequestMetrics:
     request_bytes: int | None = None
     request_limit_bytes: int | None = None
     request_bytes_incomplete: bool | None = None
+    request_kind: str | None = None
+    regular_calls: int | None = None
+    regular_limit: int | None = None
+    accounted_tokens_before: int | None = None
+    token_budget: int | None = None
 
     def fields(self):
         return {key: value for key, value in vars(self).items() if value is not None}

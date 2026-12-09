@@ -1495,6 +1495,7 @@ def agent_runtime_fixture():
 
 def exercise_login(browser, url, errors):
     authenticated = False
+    expire_on_groups = False
     fail_session = True
     session_count = 0
     runtime_config = agent_runtime_fixture()
@@ -1524,6 +1525,8 @@ def exercise_login(browser, url, errors):
         if path == "/api/auth/reset-token":
             authenticated = False
             return route.fulfill(json={"token": "rotated-fixture-token"})
+        if path == "/api/agent-groups" and expire_on_groups:
+            authenticated = False
         if path.startswith("/api/") and not authenticated:
             return route.fulfill(status=401, json={"code": "LOGIN_REQUIRED"})
         if path == "/api/sys/activities":
@@ -1595,9 +1598,9 @@ def exercise_login(browser, url, errors):
     form.get_by_text("高级设置 · 模型窗口、压缩与记忆", exact=True).click()
     form.get_by_role("button", name="添加模型配置").click()
     model = form.get_by_role("group", name="模型配置 1")
-    model.get_by_role("button", name="模型供应商", exact=False).click()
+    model.get_by_role("button", name="模型供应商", exact=False).press("ArrowDown")
     page.get_by_role("option", name="Fixture Provider").click()
-    model.get_by_role("button", name="从已拉取的模型选择", exact=False).click()
+    model.get_by_role("button", name="从已拉取的模型选择", exact=False).press("ArrowDown")
     page.get_by_role("option", name="fixture/model").click()
     model.get_by_label("模型实际窗口（token）").fill("128000")
     model.get_by_label("平台使用窗口（token）").fill("96000")
@@ -1627,7 +1630,7 @@ def exercise_login(browser, url, errors):
     assert saved_runtime[-1]["models"] == [{**runtime_config["fallback"], "provider_id": "model-provider",
         "model": "fixture/model", "model_window": 128000, "context_window": 96000, "auto_compact": False}]
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
-    authenticated = False  # Simulate expiry/revocation while the SPA is still open.
+    expire_on_groups = True  # Deliver the first 401 on the page being visited, independent of background polling.
     page.get_by_role("button", name="展开导航").click()
     page.get_by_role("link", name="交易小组", exact=True).click()
     expect(page).to_have_url(f"{url}/login?next=%2Fgroups")

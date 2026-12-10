@@ -21,7 +21,7 @@ export function QueryFeedback({ loading, error, reload }: { loading: boolean; er
 }
 
 export function Overview() {
-  const runtime = useResource('engine', loadRuntime, 15_000);
+  const runtime = useResource('engine', loadRuntime, 15_000, { cache: false });
   return <>
     <PageHeading label="QUANTAGENT / OVERVIEW" title="交易工作台"
       action={<Link className="qa-link qa-link--button" to="/groups">查看交易小组 <ArrowForwardRounded fontSize="small" /></Link>} />

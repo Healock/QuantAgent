@@ -10,6 +10,7 @@ import PureLayout from './napcat/layouts/pure';
 import PageLoading from './napcat/page_loading';
 import Login from './napcat/pages/web_login';
 import { sendAuth } from './api';
+import { clearResourceCache } from './resource-cache';
 
 type Session = { enabled: boolean; authenticated: boolean };
 const isLogin = (pathname: string) => /^\/login\/?$/i.test(pathname);
@@ -30,6 +31,17 @@ export function AuthGate({ children, dark, toggleTheme }: { children: ReactNode;
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const recheckRestoredSession = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      clearResourceCache();
+      setSession(null);
+      setError(false);
+      setAttempt(value => value + 1);
+    };
+    window.addEventListener('pageshow', recheckRestoredSession);
+    return () => window.removeEventListener('pageshow', recheckRestoredSession);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/auth/session', { cache: 'no-store', signal: controller.signal })

@@ -1,4 +1,5 @@
 import { getData, redirectToLogin, resourceWrite } from '../api';
+import { clearResourceCache } from '../resource-cache';
 import type { DataSource } from '../data-sources/api';
 
 import type { FactorDependency } from '../factors/page';
@@ -49,5 +50,6 @@ export async function runBacktest(id: string, versionId: string, source: DataSou
   if (!response.ok || body?.status !== 'success' || !body.data) {
     throw new Error(typeof body?.detail === 'string' ? body.detail : `回测请求失败（HTTP ${response.status}）`);
   }
+  clearResourceCache();
   return body.data as Backtest;
 }

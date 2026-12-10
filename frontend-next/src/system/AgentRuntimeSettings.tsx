@@ -142,7 +142,7 @@ function RuntimeForm({ value }: { value: Runtime }) {
 }
 
 export default function AgentRuntimeSettings() {
-  const config = useResource(path, load);
+  const config = useResource(path, load, undefined, { cache: false });
   if (config.data) return <RuntimeForm value={config.data} />;
   return <DisplayCard title="Agent 运行配置"
     action={config.error && <Button data-nw-ui variant="flat" onPress={config.reload}>重试</Button>}>

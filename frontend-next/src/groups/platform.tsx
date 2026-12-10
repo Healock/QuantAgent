@@ -125,7 +125,7 @@ function ExecutionForm({ groupId, row, options, reload, children }: { groupId: s
 }
 
 export function GroupExecutionSettings({ groupId }: { groupId: string }) {
-  const platform = useResource(groupId, readPlatform);
+  const platform = useResource(groupId, readPlatform, undefined, { cache: false });
   const accountList = useResource('accounts', readAccounts);
   const feedback = <><QueryFeedback {...platform} /><QueryFeedback {...accountList} /></>;
   return <>
@@ -137,7 +137,7 @@ export function GroupExecutionSettings({ groupId }: { groupId: string }) {
 }
 
 function AccountDetails({ id }: { id: string }) {
-  const query = useResource(id, readAccount);
+  const query = useResource(id, readAccount, undefined, { cache: false });
   const asDate = useDisplayTime();
   const row = query.data;
   return <>

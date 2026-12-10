@@ -833,7 +833,7 @@ def exercise(url):
 
         sessions_before_sources = session_calls
         page.get_by_role("link", name="行情源", exact=True).click()
-        expect(page.get_by_role("heading", name="行情源", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="行情源", exact=True, level=2)).to_be_visible()
         add_source = page.get_by_role("button", name="添加行情源")
         assert_concentric_action(add_source, corner="top-right")
         source_title = page.get_by_text("行情源列表", exact=True).locator("..")
@@ -917,7 +917,7 @@ def exercise(url):
         mobile.evaluate("window.qaSameDocument = true")
         initial_sessions = session_calls
         mobile.get_by_role("button", name="展开导航").click()
-        mobile.get_by_role("link", name="工作台概览").click()
+        mobile.get_by_role("navigation", name="QuantAgent导航").get_by_role("link", name="工作台概览").click()
         expect(mobile.get_by_role("button", name="展开导航")).to_be_visible()
         expect(mobile.get_by_role("heading", name="交易工作台")).to_be_visible()
         assert mobile.evaluate("document.documentElement.scrollWidth === window.innerWidth")
@@ -1014,6 +1014,7 @@ def exercise(url):
         beta.close()
         exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows)
         exercise_signals_feedback(browser, url, fixture, errors)
+        exercise_page_cache(browser, url, fixture, errors)
         exercise_model_settings(browser, url, fixture, errors)
         exercise_system_logs(browser, url, fixture, errors)
         exercise_login(browser, url, errors)
@@ -1055,8 +1056,7 @@ def exercise_signals_feedback(browser, url, fixture, errors):
         return route.fulfill(json={"items": []})
 
     page.route(f"{url}/api/signals", empty_signals)
-    page.get_by_role("button", name=re.compile("信号状态")).click()
-    page.get_by_role("option", name="全部状态", exact=True).click()
+    page.goto(f"{url}/signals")
     empty = page.get_by_role("heading", name="还没有交易信号")
     error = page.get_by_role("alert").filter(has_text="暂时无法读取信号")
     expect(error).to_be_visible()
@@ -1076,6 +1076,78 @@ def exercise_signals_feedback(browser, url, fixture, errors):
     if folder:
         page.screenshot(path=Path(folder) / "quantagent-signals-empty-mobile.png", animations="disabled")
     page.close()
+
+
+def exercise_page_cache(browser, url, fixture, errors):
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="no-preference")
+    page.route("**/*", fixture)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.clock.install()
+    requests = []
+    pending = []
+
+    def signals(route):
+        requests.append(route.request.url)
+        if len(requests) == 1:
+            return route.fulfill(json={"items": [BETA_SIGNAL]})
+        pending.append(route)
+
+    page.route(f"{url}/api/signals", signals)
+    page.goto(f"{url}/signals")
+    row = page.get_by_role("link", name="ETH_USDT · OPEN")
+    expect(row).to_be_visible()
+    page.evaluate("""() => {
+        window.qaPageEntries = [];
+        window.qaCacheHeader = document.querySelector('.nw-header');
+        new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+                if (node.matches?.('main.origin-top')) {
+                    window.qaPageEntries.push([node.style.transform, node.style.opacity]);
+                }
+            }
+        }).observe(document.querySelector('.nw-header').parentNode, { childList: true });
+    }""")
+
+    row.click()
+    expect(page.get_by_text("风控处理", exact=True)).to_be_visible()
+    page.get_by_role("link", name="返回信号", exact=False).click()
+    expect(row).to_be_visible()
+    assert len(requests) == 1, requests
+    assert page.evaluate("window.qaPageEntries") == [["scale(0.98)", "0"]] * 2
+    assert page.evaluate("window.qaCacheHeader === document.querySelector('.nw-header')")
+
+    row.click()
+    expect(page.get_by_text("风控处理", exact=True)).to_be_visible()
+    page.clock.fast_forward(15_100)
+    with page.expect_request(f"{url}/api/signals"):
+        page.get_by_role("link", name="返回信号", exact=False).click()
+    expect(row).to_be_visible()
+    page.clock.fast_forward(500)
+    expect(page.get_by_role("status").filter(has_text="正在读取数据…")).to_have_count(0)
+    assert len(requests) == 2 and len(pending) == 1
+    pending.pop().fulfill(json={"items": [{**BETA_SIGNAL, "symbol": "BTC_USDT"}]})
+    updated = page.get_by_role("link", name="BTC_USDT · OPEN")
+    expect(updated).to_be_visible()
+    assert len(page.evaluate("window.qaPageEntries")) == 4
+
+    # An explicit save invalidates even a freshly refreshed entry. A failed read must not show stale data from before the save.
+    page.route(f"{url}/api/sys/config/display", lambda route: route.fulfill(json={"status": "success", "data": {
+        "display_timezone": "UTC" if route.request.method == "PUT" else "Asia/Shanghai",
+        "timezone_options": ["Asia/Shanghai", "UTC"],
+    }}))
+    page.get_by_role("link", name="系统管理", exact=True).click()
+    page.get_by_role("button", name=re.compile("显示时区")).click()
+    page.get_by_role("option", name="UTC", exact=True).click()
+    page.get_by_role("button", name="保存时区").click()
+    expect(page.get_by_text("显示时区已更新。")).to_be_visible()
+    page.get_by_role("link", name="交易信号", exact=True).click()
+    expect(page.get_by_role("status").filter(has_text="正在读取数据…")).to_be_visible()
+    expect(updated).to_have_count(0)
+    assert len(requests) == 3 and len(pending) == 1
+    pending.pop().fulfill(status=503, json={"detail": "暂时无法读取信号"})
+    expect(page.get_by_role("alert").filter(has_text="暂时无法读取信号")).to_be_visible()
+    page.close()
+
 
 def assert_reasoning_view(thought, expanded):
     geometry = thought.evaluate("""section => {
@@ -1491,16 +1563,16 @@ def exercise_system_logs(browser, url, fixture, errors):
     page.goto(url)
     expect(page.get_by_role("heading", name="交易工作台")).to_be_visible()
     page.evaluate("""() => {
-        window.mainOpacity = [];
+        window.logPageFrames = [];
         window.initialNav = document.querySelector('nav[aria-label="QuantAgent导航"]');
-        new MutationObserver(records => {
-            for (const record of records) {
-                const nodes = record.type === 'attributes' ? [record.target] : [...record.addedNodes];
-                for (const node of nodes) if (node instanceof HTMLElement && node.matches('main.nw-content')) {
-                    window.mainOpacity.push(Number(node.style.opacity));
-                }
+        function sample() {
+            const main = document.querySelector('main.origin-top');
+            if (location.pathname === '/logs' && main) {
+                window.logPageFrames.push(Number(getComputedStyle(main).opacity));
             }
-        }).observe(document.getElementById('root'), {subtree: true, childList: true, attributes: true, attributeFilter: ['style']});
+            if (window.logPageFrames.at(-1) !== 1) requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
     }""")
     page.get_by_role("link", name="系统日志").click()
     expect(page).to_have_url(f"{url}/logs")
@@ -1508,7 +1580,7 @@ def exercise_system_logs(browser, url, fixture, errors):
     expect(page.locator(".xterm-rows")).to_contain_text("stream ready")
     expect(page.locator(".xterm-rows")).to_have_css("font-family", re.compile(r'^"?Maple Mono'))
     expect(page.locator(".xterm-rows")).to_contain_text("11:47:00")
-    page.wait_for_function("window.mainOpacity.some(value => value > 0 && value < 1)")
+    page.wait_for_function("window.logPageFrames.some(value => value > 0 && value < 1)")
     assert page.evaluate("""window.initialNav === document.querySelector('nav[aria-label="QuantAgent导航"]')""")
     page.evaluate("window.logsMain = document.querySelector('main.nw-content')")
     page.get_by_role("button", name="清空视图").click()

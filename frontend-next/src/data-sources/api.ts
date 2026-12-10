@@ -1,4 +1,5 @@
 import { getData, redirectToLogin } from '../api';
+import { clearResourceCache } from '../resource-cache';
 
 const path = '/api/data-sources';
 export const sourcesPath = '/data-sources';
@@ -24,4 +25,5 @@ export async function saveSource(id: string | undefined, data: Settings) {
   if (!response.ok || body?.status !== 'success') {
     throw new Error(typeof body?.detail === 'string' ? body.detail : `保存失败（HTTP ${response.status}）`);
   }
+  clearResourceCache();
 }

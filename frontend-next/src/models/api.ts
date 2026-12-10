@@ -1,4 +1,5 @@
 import { getData, redirectToLogin } from '../api';
+import { clearResourceCache } from '../resource-cache';
 
 export type Provider = {
   id: string; name: string; base_url: string; description: string | null;
@@ -36,5 +37,6 @@ export async function saveModel<T>(url: string, method: 'POST' | 'PUT', data?: u
     // Do not print raw provider responses, validation inputs, or request URLs.
     throw new Error(`请求失败（HTTP ${response.status}）${response.status === 409 ? '，请检查名称是否重复。' : '。'}`);
   }
+  clearResourceCache();
   return result.data as T;
 }

@@ -19,7 +19,7 @@ export function BotLogs({ botId, source }: { botId: string; source: LogSource })
 
 function LogPanel({ label, botId, load }: { label: string; botId: string; load: typeof loadEvents }) {
   const displayTime = useDisplayTime();
-  const { data, error, loading, reload } = useResource(botId, load, 3000);
+  const { data, error, loading, reload } = useResource(botId, load, 3000, { cache: false });
   return <DisplayCard title={label} enableSwitch={<button onClick={reload}>刷新日志</button>}>
     {error && <p role="alert" className="nw-error mb-2">{error}</p>}
     {loading && <p role="status" className="qa-muted py-2">正在读取日志…</p>}

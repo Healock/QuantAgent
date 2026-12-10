@@ -1,3 +1,5 @@
+import { clearResourceCache } from './resource-cache';
+
 export async function getData<T>(url: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal, cache: 'no-store' });
   const body = await response.json().catch(() => null);
@@ -12,8 +14,9 @@ export async function getData<T>(url: string, signal: AbortSignal): Promise<T> {
   return body.data as T;
 }
 export function redirectToLogin(body: unknown) {
-  if (window.location.pathname !== '/login' && typeof body === 'object' && body !== null &&
-      'code' in body && body.code === 'LOGIN_REQUIRED') {
+  if (typeof body === 'object' && body !== null && 'code' in body && body.code === 'LOGIN_REQUIRED') {
+    clearResourceCache();
+    if (window.location.pathname === '/login') return;
     const next = window.location.pathname + window.location.search + window.location.hash;
     window.location.replace('/login?next=' + encodeURIComponent(next));
   }
@@ -29,6 +32,7 @@ export async function sendAuth(path: string, data?: { token: string }) {
     redirectToLogin(body);
     throw new Error(body?.detail || `请求失败（HTTP ${response.status}）`);
   }
+  clearResourceCache();
   return body;
 }
 
@@ -48,6 +52,10 @@ export async function resourceRequest<T>(url: string, options: RequestInit = {})
 }
 
 export const resourceRead = <T>(url: string, signal: AbortSignal) => resourceRequest<T>(url, { signal });
-export const resourceWrite = <T>(url: string, method: string, data?: unknown) => resourceRequest<T>(url, {
-  method, ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
-});
+export async function resourceWrite<T>(url: string, method: string, data?: unknown) {
+  const result = await resourceRequest<T>(url, {
+    method, ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
+  });
+  clearResourceCache();
+  return result;
+}

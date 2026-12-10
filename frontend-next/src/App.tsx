@@ -79,21 +79,21 @@ function Console({ dark, toggleTheme }: { dark: boolean; toggleTheme: () => void
           <Route path="/groups/:groupId" element={<GroupDetail />} />
           <Route path="/groups/:groupId/workspace" element={<GroupWorkspace />} />
           <Route path="/groups/:groupId/settings" element={<GroupSettings />} />
-          <Route path="/groups/:groupId/settings/strategies/:strategyId" element={<Suspense fallback={<InlineLoading />}><StrategyPage /></Suspense>} />
+          <Route path="/groups/:groupId/settings/strategies/:strategyId" element={<StrategyPage />} />
           <Route path="/groups/:groupId/runtime/:botId" element={<GroupRuntimeScope />}>
             <Route index element={<GroupRuntime />} />
-            <Route path="strategies/:strategyId" element={<Suspense fallback={<InlineLoading />}><StrategyPage /></Suspense>} />
+            <Route path="strategies/:strategyId" element={<StrategyPage />} />
           </Route>
           <Route path="/groups/:groupId/research/:researchId" element={<GroupResearchDetail />} />
           <Route path="/groups/:groupId/runs/:runId" element={<GroupRun />} />
-          <Route path="/agent-architectures" element={<Suspense fallback={<InlineLoading />}><AgentArchitectures /></Suspense>} />
-          <Route path={sourcesPath} element={<Suspense fallback={<InlineLoading />}><DataSourcesPage /></Suspense>} />
+          <Route path="/agent-architectures" element={<AgentArchitectures />} />
+          <Route path={sourcesPath} element={<DataSourcesPage />} />
           <Route path="/accounts/:accountId?" element={<AccountsPage />} />
           <Route path="/signals/:signalId?" element={<SignalsPage />} />
-          <Route path="/factors/:factorId?" element={<Suspense fallback={<InlineLoading />}><FactorPage /></Suspense>} />
-          <Route path="/macro" element={<Suspense fallback={<InlineLoading />}><MacroPage /></Suspense>} />
-          <Route path="/models" element={<Suspense fallback={<InlineLoading />}><ModelSettings /></Suspense>} />
-          <Route path="/logs" element={<Suspense fallback={<InlineLoading />}><SystemLogs /></Suspense>} />
+          <Route path="/factors/:factorId?" element={<FactorPage />} />
+          <Route path="/macro" element={<MacroPage />} />
+          <Route path="/models" element={<ModelSettings />} />
+          <Route path="/logs" element={<SystemLogs />} />
           <Route path="/system" element={<div className="space-y-4"><TimezoneSettings /><SystemAccess /><AgentRuntimeSettings /><Suspense fallback={<InlineLoading />}><MacroSources /></Suspense><SystemVersion release={release} /></div>} />
           <Route path="*" element={<div className="qa-empty">找不到该页面。 <Link className="qa-link" to="/">返回工作台</Link></div>} />
         </Routes>

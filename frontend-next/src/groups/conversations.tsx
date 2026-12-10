@@ -343,7 +343,7 @@ function RoleWindow({ groupId, work, role, upcoming, active, direct, onDirect, s
   direct: boolean; onDirect: () => void; stageFailure?: Failure; working?: string;
 }) {
   const displayTime = useDisplayTime();
-  const live = useResource(`${groupId}/${role}/${work ?? ''}`, loadRoleTimeline, active ? (working ? 750 : 1_500) : undefined);
+  const live = useResource(`${groupId}/${role}/${work ?? ''}`, loadRoleTimeline, active ? (working ? 750 : 1_500) : undefined, { cache: false });
   const [older, setOlder] = useState<RoleTimeline>();
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyError, setHistoryError] = useState('');
@@ -646,7 +646,7 @@ export default function GroupConversations({ groupId, upcoming, direct }: { grou
   const role = roles.find(item => item === params.get('role')) ?? 'researcher';
   const work = params.get('work');
   const { items, offline } = useActivities();
-  const room = useResource(`${groupId}?summary_only=true${work ? `&work=${encodeURIComponent(work)}` : ''}`, conversation, 2_000);
+  const room = useResource(`${groupId}?summary_only=true${work ? `&work=${encodeURIComponent(work)}` : ''}`, conversation, 2_000, { cache: false });
   const setView = (nextRole: Role, id = work) => {
     const next = new URLSearchParams({ role: nextRole });
     if (id) next.set('work', id);

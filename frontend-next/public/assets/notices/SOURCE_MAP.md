@@ -4,7 +4,7 @@
 
 | 新版区域 | 模板模块 | QuantAgent 适配 |
 | --- | --- | --- |
-| 应用框架 | `layout.jsx`、`sidebar/`、`hooks/use_theme.js` | 新品牌、React Router 导航、独立主题存储；沿用模板的轻量淡入和位移，应用于工作台内容区；不接演示登录 |
+| 应用框架 | `layout.jsx`、`sidebar/`、`hooks/use_theme.js`；正文入场参考 Nekro 文档主题的 `contentScaleIn` | 新品牌、React Router 导航、独立主题存储；使用模板已有的 Framer Motion，只在路径切换时让正文缩放淡入；不接演示登录 |
 | 登录与首次加载 | `pages/web_login.jsx`、`layouts/pure.tsx`、`effect_card.tsx`、`components/theme-switch.jsx`、`page_loading.tsx` | 保留模板卡片布局、动效、主题切换与反馈；仅接 QuantAgent 的单 Token 认证 |
 | 普通页面加载反馈 | `page_loading.tsx` 的 HeroUI Spinner | 快速请求不显示提示；慢请求显示小号、无文字、非遮挡式加载指示。登录和日志仍保留各自的加载界面 |
 | 信号列表空态 | `reference/napcat-webui/src/pages/dashboard/extension.tsx` 的扩展页空态 | 复用居中的「图标＋标题＋说明」结构，区分列表为空和状态筛选无结果 |

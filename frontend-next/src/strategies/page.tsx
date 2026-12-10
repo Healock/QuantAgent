@@ -1,5 +1,5 @@
 import { useDisplayTime } from '../system/display-time';
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@heroui/button';
 import { ModalBody, ModalFooter } from '@heroui/modal';
 import { Link, useParams } from 'react-router-dom';
@@ -48,6 +48,7 @@ function StrategyBacktests({ strategyId, strategy, activation, reload }: {
   const timestamp = useDisplayTime();
   const sources = useResource('sources', loadSources);
   const history = useResource(strategyId, loadBacktests);
+  const formId = useId();
   const [versionId, setVersionId] = useState('');
   const [sourceId, setSourceId] = useState('');
   const [result, setResult] = useState<Backtest>();
@@ -98,11 +99,13 @@ function StrategyBacktests({ strategyId, strategy, activation, reload }: {
   }
 
   return <div className="space-y-4">
-    <DisplayCard title="运行回测">
+    <DisplayCard title="运行回测" action={
+      <Button type="submit" form={formId} color="primary" isLoading={busy} isDisabled={busy || !version || !source || invalidVersion || !!sources.error}>运行回测</Button>
+    }>
       <QueryFeedback {...sources} />
       {sources.data && !activeSources.length && <p className="qa-muted">没有可用的行情数据源。</p>}
       {!strategy.versions.length && <p className="qa-muted">还没有可回测的策略版本。</p>}
-      <form className="space-y-3 pb-2" onSubmit={submit}>
+      <form id={formId} className="space-y-3" onSubmit={submit}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ConfigSelect label="策略版本" value={versionId} onValueChange={setVersionId} disallowEmptySelection
             isDisabled={busy || !strategy.versions.length}
@@ -120,7 +123,6 @@ function StrategyBacktests({ strategyId, strategy, activation, reload }: {
         {invalidVersion && <p className="nw-error" role="alert">此版本未通过策略校验，不能回测。</p>}
         {error && <p className="nw-error" role="alert">{error}</p>}
         {busy && <p role="status">正在回测…</p>}
-        <Button type="submit" color="primary" isLoading={busy} isDisabled={busy || !version || !source || invalidVersion || !!sources.error}>运行回测</Button>
       </form>
     </DisplayCard>
     <DisplayCard title="最近回测" enableSwitch={<Button size="sm" variant="light" onPress={history.reload}>刷新记录</Button>}>

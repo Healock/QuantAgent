@@ -4,10 +4,12 @@
 
 | 新版区域 | 模板模块 | QuantAgent 适配 |
 | --- | --- | --- |
-| 应用框架 | `layout.jsx`、`sidebar/`、`hooks/use_theme.js` | 新品牌、React Router 导航、独立主题存储；沿用模板的轻量淡入和位移，应用于工作台内容区；不接演示登录 |
+| 应用框架 | `layout.jsx`、`sidebar/`、`hooks/use_theme.js`；正文入场参考 Nekro 文档主题的 `contentScaleIn` | 新品牌、React Router 导航、独立主题存储；使用模板已有的 Framer Motion，只在路径切换时让正文缩放淡入；不接演示登录 |
 | 登录与首次加载 | `pages/web_login.jsx`、`layouts/pure.tsx`、`effect_card.tsx`、`components/theme-switch.jsx`、`page_loading.tsx` | 保留模板卡片布局、动效、主题切换与反馈；仅接 QuantAgent 的单 Token 认证 |
+| 普通页面加载反馈 | `page_loading.tsx` 的 HeroUI Spinner | 快速请求不显示提示；慢请求显示小号、无文字、非遮挡式加载指示。登录和日志仍保留各自的加载界面 |
+| 信号列表空态 | `reference/napcat-webui/src/pages/dashboard/extension.tsx` 的扩展页空态 | 复用居中的「图标＋标题＋说明」结构，区分列表为空和状态筛选无结果 |
 | 配置表单与弹窗 | `components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 复用模板的 HeroUI 字段、样式类、弹窗布局和按钮；使用业务现有受控状态，按同一字段样式增加文本区 |
-| 小组、运行详情和日志外框 | `components/display_card/container.tsx` | 复用卡片，小组内展示运行配置、数据源、策略与日志 |
+| 小组、运行详情和日志外框 | `components/display_card/container.tsx` | 复用卡片与操作插槽展示运行配置、数据源、策略与日志；共享圆角和内缩沿用 NapCat 组件及 HeroUI 主题配置 |
 | AI 模型管理 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 模型组卡片只列摘要，弹窗按需添加绑定；沿用模板卡片、表单、按钮和主题，不增加独立样式 |
 | 主题与排版 | `styles/`、`fonts/`、`tailwind.config.js` | 保留 Radix 色阶和 HeroUI 样式，正文用 Switzer，代码和终端用 Maple Mono |
 | 系统日志 | `pages/dashboard/logs.tsx`、`components/log_com/`、`components/xterm.tsx` | 复用实时/历史标签、终端与过滤工具栏；接 QuantAgent 的会话 WebSocket 和有限历史缓冲区 |
@@ -42,5 +44,5 @@
 | 小组对话 · 新消息入场 | `layout.jsx` 的 Framer Motion 淡入 | 沿用模板透明度过渡，实时追加的对话和工具记录依次淡入，尊重减少动态效果偏好。模型请求与关联工具调用、结果复用消息气泡样式合并显示，明细按需展开。实时回复沿用模板消息气泡和 Spinner，思考文本与正文按渲染后的行淡入，时间线缓动跟随。历史思考文本在模型请求明细中展开。调用与结果在卡片内分别入场。 |
 | 小组对话 · Markdown | `components/tailwind_markdown.tsx` | 复用 NapCat 的 React Markdown 和 GFM 渲染方式，按消息气泡密度调整排版。 |
 | 小组对话 · 滚动条和思考预览 | `reference/napcat-webui/src/styles/globals.css`、`onebot/message.jsx` | 复用模板的细圆角滚动条与选区样式，以现有 Plum 主题配色。思考过程默认展示末六个渲染行，长文本沿用现有明细的展开样式。 |
-| 系统管理 · Agent 运行配置 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx` | 复用模板卡片、数字字段、模型选择、HeroUI 开关和按钮；高级选项用现有明细交互展开。 |
+| 系统管理 · Agent 运行配置 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`reference/napcat-webui/src/components/switch_card.tsx` | 复用模板卡片及底部操作插槽、数字字段、模型选择、SwitchCard 和按钮；高级选项用现有明细交互展开。 |
 | 小组对话 · 斜杠命令 | `components/chat_input/`、NapCat `napcat-surface` 与 HeroUI Button | 复用聊天输入框、模板表面和轻量按钮显示命令与反馈，支持键盘选择。 |

@@ -1,4 +1,5 @@
 import { getData, redirectToLogin } from '../api';
+import { clearResourceCache } from '../resource-cache';
 
 export const roles = ['researcher', 'reviewer', 'judge'] as const;
 export type Role = typeof roles[number];
@@ -128,5 +129,6 @@ export async function write(url: string, method: string, data?: unknown) {
       ? body.detail.map((item: { msg?: string }) => item.msg).filter(Boolean).join('；') : '';
     throw new Error(message || `请求失败（HTTP ${response.status}）`);
   }
+  clearResourceCache();
   return body.data;
 }

@@ -492,6 +492,7 @@ def exercise(url):
         expect(page.get_by_text("暂无回测记录。")).to_be_visible()
         assert session_calls == initial_sessions, "Backtest navigation rechecked the session"
         submit = page.get_by_role("button", name="运行回测")
+        assert_concentric_action(submit)
         expect(submit).to_be_disabled()
         page.get_by_role("button", name="策略版本", exact=False).click()
         page.get_by_role("option", name="版本 2 · 非当前版本").click()
@@ -771,6 +772,7 @@ def exercise(url):
         expect(prompt).to_be_enabled()
         prompt.fill("/")
         menu = left.get_by_role("group", name="对话命令")
+        assert_concentric_action(menu.get_by_role("button").first, panel=".nw-compact-frame", corner="top-left", radius=12, padding=8)
         expect(menu.get_by_role("button")).to_have_count(5)
         expect(menu.get_by_text("/compare", exact=True)).to_have_count(0)
         prompt.press("Escape")
@@ -831,8 +833,12 @@ def exercise(url):
 
         sessions_before_sources = session_calls
         page.get_by_role("link", name="行情源", exact=True).click()
-        expect(page.get_by_role("heading", name="行情源", exact=True)).to_be_visible()
-        page.get_by_role("button", name="添加行情源").click()
+        expect(page.get_by_role("heading", name="行情源", exact=True, level=2)).to_be_visible()
+        add_source = page.get_by_role("button", name="添加行情源")
+        assert_concentric_action(add_source, corner="top-right")
+        source_title = page.get_by_text("行情源列表", exact=True).locator("..")
+        assert_concentric_action(source_title, corner="top-left")
+        add_source.click()
         editor = page.get_by_role("dialog", name="添加行情源")
         editor.get_by_label("名称", exact=True).fill("BTC 行情场景")
         editor.get_by_role("button", name="类型", exact=False).click()
@@ -843,7 +849,7 @@ def exercise(url):
         assert source_requests[0]["config"] == {"symbol": "BTC_USDT"}
         page.get_by_role("button", name="编辑 BTC 行情场景").click()
         editor = page.get_by_role("dialog", name="编辑行情源")
-        editor.get_by_text("启用", exact=True).click()
+        editor.get_by_role("switch", name="启用").press("Space")
         editor.get_by_role("button", name="保存").click()
         expect(page.get_by_role("dialog", name="编辑行情源")).to_have_count(0)
         assert source_requests[-1]["enabled"] is False
@@ -911,7 +917,7 @@ def exercise(url):
         mobile.evaluate("window.qaSameDocument = true")
         initial_sessions = session_calls
         mobile.get_by_role("button", name="展开导航").click()
-        mobile.get_by_role("link", name="工作台概览").click()
+        mobile.get_by_role("navigation", name="QuantAgent导航").get_by_role("link", name="工作台概览").click()
         expect(mobile.get_by_role("button", name="展开导航")).to_be_visible()
         expect(mobile.get_by_role("heading", name="交易工作台")).to_be_visible()
         assert mobile.evaluate("document.documentElement.scrollWidth === window.innerWidth")
@@ -967,7 +973,9 @@ def exercise(url):
         beta.goto(f"{url}/groups/group-1/settings")
         beta.get_by_role("button", name=re.compile("执行模式")).click()
         beta.get_by_role("option", name="模拟执行").click()
-        beta.get_by_role("button", name="保存执行设置").click()
+        save_execution = beta.get_by_role("button", name="保存执行设置")
+        assert_concentric_action(save_execution)
+        save_execution.click()
         expect(beta.get_by_text("已保存。", exact=True)).to_be_visible()
         assert execution_writes == [{"mode": "paper", "account_id": "paper-1"}]
         beta.get_by_role("button", name="登记为待回测版本").click()
@@ -986,7 +994,13 @@ def exercise(url):
         expect(output.get_by_text("deviation = 2")).to_be_visible()
         output.get_by_role("button", name="关闭").click()
         beta.get_by_role("link", name="宏观日历", exact=True).click()
-        beta.get_by_role("button", name="查询日历").click()
+        query_calendar = beta.get_by_role("button", name="查询日历")
+        assert_concentric_action(query_calendar)
+        calendar_title = beta.get_by_text("美国经济事件", exact=True).locator("..")
+        assert_concentric_action(calendar_title, corner="top-left")
+        for edge in ("left", "right"):
+            expect(calendar_title).to_have_css(f"padding-{edge}", "10px")
+        query_calendar.click()
         expect(beta.get_by_text("fixture-revision-b")).to_be_visible()
         expect(beta.get_by_text("缺失原因", exact=False)).to_be_visible()
         beta.get_by_text("查看历史版本").click()
@@ -999,12 +1013,140 @@ def exercise(url):
         assert beta.evaluate("document.documentElement.scrollWidth === window.innerWidth")
         beta.close()
         exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows)
+        exercise_signals_feedback(browser, url, fixture, errors)
+        exercise_page_cache(browser, url, fixture, errors)
         exercise_model_settings(browser, url, fixture, errors)
         exercise_system_logs(browser, url, fixture, errors)
         exercise_login(browser, url, errors)
         assert not errors, errors
         assert not unexpected, unexpected
         browser.close()
+
+
+def exercise_signals_feedback(browser, url, fixture, errors):
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+    page.route("**/*", fixture)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(f"{url}/signals")
+    expect(page.get_by_role("link", name="ETH_USDT · OPEN")).to_be_visible()
+    spinner = page.get_by_role("status").filter(has_text="正在读取数据…")
+    old_notice = page.get_by_text("正在向 QuantAgent 读取数据", exact=False)
+    expect(spinner).to_have_count(0)
+    expect(old_notice).to_have_count(0)
+
+    pending = []
+    page.route(re.compile(r"/api/signals\?status="), lambda route: pending.append(route))
+    page.get_by_role("button", name=re.compile("信号状态")).click()
+    page.get_by_role("option", name="已过期", exact=True).click()
+    filtered = page.get_by_role("heading", name="没有符合筛选条件的信号")
+    expect(spinner).to_be_visible()
+    expect(old_notice).to_have_count(0)
+    expect(filtered).to_have_count(0)
+    pending.pop().fulfill(json={"items": []})
+    expect(spinner).to_have_count(0)
+    expect(filtered).to_be_visible()
+    expect(page.get_by_text("切换到「全部状态」查看其他信号。", exact=True)).to_be_visible()
+
+    calls = []
+
+    def empty_signals(route):
+        calls.append(route.request.url)
+        if len(calls) == 1:
+            return route.fulfill(status=503, json={"detail": "暂时无法读取信号"})
+        return route.fulfill(json={"items": []})
+
+    page.route(f"{url}/api/signals", empty_signals)
+    page.goto(f"{url}/signals")
+    empty = page.get_by_role("heading", name="还没有交易信号")
+    error = page.get_by_role("alert").filter(has_text="暂时无法读取信号")
+    expect(error).to_be_visible()
+    expect(empty).to_have_count(0)
+    error.get_by_role("button", name="重试").click()
+    expect(error).to_have_count(0)
+    expect(empty).to_be_visible()
+    expect(page.get_by_text("小组提交的信号会显示在这里。", exact=True)).to_be_visible()
+    expect(empty.locator("..").locator("svg[aria-hidden=true]")).to_be_visible()
+    if folder := os.getenv("QA_SCREEN_DIR"):
+        page.screenshot(path=Path(folder) / "quantagent-signals-empty-desktop.png", animations="disabled")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator(".nw-sidebar-overlay").click()
+    expect(page.locator(".nw-sidebar-overlay")).to_have_count(0)
+    expect(empty).to_be_in_viewport()
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+    if folder:
+        page.screenshot(path=Path(folder) / "quantagent-signals-empty-mobile.png", animations="disabled")
+    page.close()
+
+
+def exercise_page_cache(browser, url, fixture, errors):
+    page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="no-preference")
+    page.route("**/*", fixture)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.clock.install()
+    requests = []
+    pending = []
+
+    def signals(route):
+        requests.append(route.request.url)
+        if len(requests) == 1:
+            return route.fulfill(json={"items": [BETA_SIGNAL]})
+        pending.append(route)
+
+    page.route(f"{url}/api/signals", signals)
+    page.goto(f"{url}/signals")
+    row = page.get_by_role("link", name="ETH_USDT · OPEN")
+    expect(row).to_be_visible()
+    page.evaluate("""() => {
+        window.qaPageEntries = [];
+        window.qaCacheHeader = document.querySelector('.nw-header');
+        new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) {
+                if (node.matches?.('main.origin-top')) {
+                    window.qaPageEntries.push([node.style.transform, node.style.opacity]);
+                }
+            }
+        }).observe(document.querySelector('.nw-header').parentNode, { childList: true });
+    }""")
+
+    row.click()
+    expect(page.get_by_text("风控处理", exact=True)).to_be_visible()
+    page.get_by_role("link", name="返回信号", exact=False).click()
+    expect(row).to_be_visible()
+    assert len(requests) == 1, requests
+    assert page.evaluate("window.qaPageEntries") == [["scale(0.98)", "0"]] * 2
+    assert page.evaluate("window.qaCacheHeader === document.querySelector('.nw-header')")
+
+    row.click()
+    expect(page.get_by_text("风控处理", exact=True)).to_be_visible()
+    page.clock.fast_forward(15_100)
+    with page.expect_request(f"{url}/api/signals"):
+        page.get_by_role("link", name="返回信号", exact=False).click()
+    expect(row).to_be_visible()
+    page.clock.fast_forward(500)
+    expect(page.get_by_role("status").filter(has_text="正在读取数据…")).to_have_count(0)
+    assert len(requests) == 2 and len(pending) == 1
+    pending.pop().fulfill(json={"items": [{**BETA_SIGNAL, "symbol": "BTC_USDT"}]})
+    updated = page.get_by_role("link", name="BTC_USDT · OPEN")
+    expect(updated).to_be_visible()
+    assert len(page.evaluate("window.qaPageEntries")) == 4
+
+    # An explicit save invalidates even a freshly refreshed entry. A failed read must not show stale data from before the save.
+    page.route(f"{url}/api/sys/config/display", lambda route: route.fulfill(json={"status": "success", "data": {
+        "display_timezone": "UTC" if route.request.method == "PUT" else "Asia/Shanghai",
+        "timezone_options": ["Asia/Shanghai", "UTC"],
+    }}))
+    page.get_by_role("link", name="系统管理", exact=True).click()
+    page.get_by_role("button", name=re.compile("显示时区")).click()
+    page.get_by_role("option", name="UTC", exact=True).click()
+    page.get_by_role("button", name="保存时区").click()
+    expect(page.get_by_text("显示时区已更新。")).to_be_visible()
+    page.get_by_role("link", name="交易信号", exact=True).click()
+    expect(page.get_by_role("status").filter(has_text="正在读取数据…")).to_be_visible()
+    expect(updated).to_have_count(0)
+    assert len(requests) == 3 and len(pending) == 1
+    pending.pop().fulfill(status=503, json={"detail": "暂时无法读取信号"})
+    expect(page.get_by_role("alert").filter(has_text="暂时无法读取信号")).to_be_visible()
+    page.close()
 
 
 def assert_reasoning_view(thought, expanded):
@@ -1304,12 +1446,15 @@ def exercise_model_settings(browser, url, fallback, errors):
     page.goto(f"{url}/groups")
     page.get_by_role("link", name="配置供应商、Key 与模型组").click()
     expect(page.get_by_role("heading", name="AI 模型管理", level=2)).to_be_visible()
-    page.get_by_role("button", name="添加供应商").click()
+    add_provider = page.get_by_role("button", name="添加供应商")
+    expect(add_provider).to_have_css("border-bottom-left-radius", "12px")
+    add_provider.click()
     form = page.get_by_role("dialog", name="添加供应商")
     form.get_by_label("供应商名称").fill("example")
     form.get_by_label("API 地址").fill("https://fixture.invalid/v1")
     form.get_by_role("button", name="保存").click()
     expect(page.get_by_role("button", name="测试连接并拉取模型")).to_be_disabled()
+    expect(page.get_by_role("button", name="编辑供应商")).to_have_css("border-bottom-left-radius", "12px")
     page.get_by_role("button", name="设置 Key").click()
     form = page.get_by_role("dialog", name="设置 Key：example")
     expect(form.get_by_label("新 API Key")).to_have_attribute("type", "password")
@@ -1350,7 +1495,9 @@ def exercise_model_settings(browser, url, fallback, errors):
     groups[1].update(is_default=True, description="已有描述", fallbacks=[{**binding, "priority": 2, "enabled": False}])
     page.reload()
     page.get_by_role("tab", name="模型组").click()
-    page.get_by_role("button", name="编辑模型组").last.click()
+    edit_group = page.get_by_role("button", name="编辑模型组").last
+    assert_concentric_action(edit_group)
+    edit_group.click()
     form = page.get_by_role("dialog", name="编辑模型组")
     form.get_by_label("模型组名称").fill("已编辑模型组")
     expect(form.get_by_role("textbox", name="描述")).to_have_count(0)
@@ -1416,16 +1563,16 @@ def exercise_system_logs(browser, url, fixture, errors):
     page.goto(url)
     expect(page.get_by_role("heading", name="交易工作台")).to_be_visible()
     page.evaluate("""() => {
-        window.mainOpacity = [];
+        window.logPageFrames = [];
         window.initialNav = document.querySelector('nav[aria-label="QuantAgent导航"]');
-        new MutationObserver(records => {
-            for (const record of records) {
-                const nodes = record.type === 'attributes' ? [record.target] : [...record.addedNodes];
-                for (const node of nodes) if (node instanceof HTMLElement && node.matches('main.nw-content')) {
-                    window.mainOpacity.push(Number(node.style.opacity));
-                }
+        function sample() {
+            const main = document.querySelector('main.origin-top');
+            if (location.pathname === '/logs' && main) {
+                window.logPageFrames.push(Number(getComputedStyle(main).opacity));
             }
-        }).observe(document.getElementById('root'), {subtree: true, childList: true, attributes: true, attributeFilter: ['style']});
+            if (window.logPageFrames.at(-1) !== 1) requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
     }""")
     page.get_by_role("link", name="系统日志").click()
     expect(page).to_have_url(f"{url}/logs")
@@ -1433,7 +1580,7 @@ def exercise_system_logs(browser, url, fixture, errors):
     expect(page.locator(".xterm-rows")).to_contain_text("stream ready")
     expect(page.locator(".xterm-rows")).to_have_css("font-family", re.compile(r'^"?Maple Mono'))
     expect(page.locator(".xterm-rows")).to_contain_text("11:47:00")
-    page.wait_for_function("window.mainOpacity.some(value => value > 0 && value < 1)")
+    page.wait_for_function("window.logPageFrames.some(value => value > 0 && value < 1)")
     assert page.evaluate("""window.initialNav === document.querySelector('nav[aria-label="QuantAgent导航"]')""")
     page.evaluate("window.logsMain = document.querySelector('main.nw-content')")
     page.get_by_role("button", name="清空视图").click()
@@ -1493,8 +1640,26 @@ def agent_runtime_fixture():
     }
 
 
+def assert_concentric_action(button, *, panel=".nw-display-card", corner="bottom-left", radius=12, padding=16):
+    expect(button).to_be_visible()
+    geometry = button.evaluate("""(button, { panel, corner }) => {
+        const frame = button.closest(panel);
+        const [vertical, horizontal] = corner.split('-');
+        const property = `border-${corner}-radius`;
+        const outer = frame.getBoundingClientRect();
+        const inner = button.getBoundingClientRect();
+        const x = Math.abs(inner[horizontal] - outer[horizontal]) * frame.offsetWidth / outer.width;
+        const y = Math.abs(inner[vertical] - outer[vertical]) * frame.offsetHeight / outer.height;
+        return { x, y, outer: parseFloat(getComputedStyle(frame).getPropertyValue(property)),
+            inner: parseFloat(getComputedStyle(button).getPropertyValue(property)) };
+    }""", {"panel": panel, "corner": corner})
+    assert geometry["inner"] == radius and geometry["outer"] == radius + padding, geometry
+    assert abs(geometry["x"] - padding) < 0.75 and abs(geometry["y"] - padding) < 0.75, geometry
+
+
 def exercise_login(browser, url, errors):
     authenticated = False
+    expire_on_groups = False
     fail_session = True
     session_count = 0
     runtime_config = agent_runtime_fixture()
@@ -1524,6 +1689,8 @@ def exercise_login(browser, url, errors):
         if path == "/api/auth/reset-token":
             authenticated = False
             return route.fulfill(json={"token": "rotated-fixture-token"})
+        if path == "/api/agent-groups" and expire_on_groups:
+            authenticated = False
         if path.startswith("/api/") and not authenticated:
             return route.fulfill(status=401, json={"code": "LOGIN_REQUIRED"})
         if path == "/api/sys/activities":
@@ -1578,8 +1745,11 @@ def exercise_login(browser, url, errors):
     page.get_by_role("button", name="重置登录 Token").click()
     dialog = page.get_by_role("dialog", name="重置登录 Token")
     expect(dialog).to_be_visible()
-    dialog.get_by_role("button", name="确认重置").click()
+    confirm_reset = dialog.get_by_role("button", name="确认重置")
+    assert_concentric_action(confirm_reset, panel='[role="dialog"]', corner="bottom-right")
+    confirm_reset.click()
     expect(page.get_by_label("新 Token")).to_have_value("rotated-fixture-token")
+    assert_concentric_action(page.get_by_role("button", name="复制 Token"))
     page.get_by_role("button", name="重新登录").click()
     expect(page.get_by_label("登录 Token")).to_be_visible()
 
@@ -1588,28 +1758,53 @@ def exercise_login(browser, url, errors):
     page.get_by_role("button", name="登录", exact=True).click()
     expect(page).to_have_url(f"{url}/system")
     expect(page.get_by_role("button", name="显示时区", exact=False)).to_be_visible()
-    form = page.locator("form").filter(has=page.get_by_role("button", name="保存运行配置"))
+    save_button = page.get_by_role("button", name="保存运行配置")
+    form = page.locator(".napcat-surface").filter(has=save_button).locator("form")
+    for width in (390, 1280):
+        page.set_viewport_size({"width": width, "height": 844})
+        assert_concentric_action(save_button)
+        assert_concentric_action(page.get_by_role("button", name="保存时区"))
+        assert_concentric_action(page.get_by_role("button", name="重置登录 Token"))
+    page.set_viewport_size({"width": 390, "height": 844})
     calls = form.get_by_role("group", name="研究与评审").get_by_label("常规调用次数")
     expect(calls).to_have_value("60")
     calls.fill("80")
     form.get_by_text("高级设置 · 模型窗口、压缩与记忆", exact=True).click()
     form.get_by_role("button", name="添加模型配置").click()
     model = form.get_by_role("group", name="模型配置 1")
-    model.get_by_role("button", name="模型供应商", exact=False).click()
+    model.get_by_role("button", name="模型供应商", exact=False).press("ArrowDown")
     page.get_by_role("option", name="Fixture Provider").click()
-    model.get_by_role("button", name="从已拉取的模型选择", exact=False).click()
+    model.get_by_role("button", name="从已拉取的模型选择", exact=False).press("ArrowDown")
     page.get_by_role("option", name="fixture/model").click()
     model.get_by_label("模型实际窗口（token）").fill("128000")
     model.get_by_label("平台使用窗口（token）").fill("96000")
-    model.get_by_text("自动压缩与溢出恢复", exact=True).click()
-    form.get_by_role("button", name="保存运行配置").click()
+    switch = model.get_by_role("switch", name="自动压缩与溢出恢复")
+    switch_card = model.locator('label').filter(has_text="自动压缩与溢出恢复")
+    track = switch_card.locator('span[aria-hidden="true"]')
+    expect(switch).to_be_checked()
+    expect(switch_card).to_have_attribute("data-selected", "true")
+    expect(track).to_have_css("width", "48px")
+    expect(track).to_have_css("height", "28px")
+    selected_bg = track.evaluate("track => getComputedStyle(track).backgroundColor")
+    assert selected_bg == track.evaluate("""track => {
+        const swatch = document.createElement('span');
+        swatch.style.background = 'hsl(var(--heroui-primary))';
+        track.append(swatch);
+        const color = getComputedStyle(swatch).backgroundColor;
+        swatch.remove();
+        return color;
+    }""")
+    switch.press("Space")
+    expect(switch).not_to_be_checked()
+    expect(track).not_to_have_css("background-color", selected_bg)
+    save_button.click()
     expect(form.get_by_role("status")).to_contain_text("仅对新运行生效")
     assert saved_runtime[-1]["research"]["calls"] == 80
     assert saved_runtime[-1]["fallback"]["auto_compact"] is True
     assert saved_runtime[-1]["models"] == [{**runtime_config["fallback"], "provider_id": "model-provider",
         "model": "fixture/model", "model_window": 128000, "context_window": 96000, "auto_compact": False}]
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
-    authenticated = False  # Simulate expiry/revocation while the SPA is still open.
+    expire_on_groups = True  # Deliver the first 401 on the page being visited, independent of background polling.
     page.get_by_role("button", name="展开导航").click()
     page.get_by_role("link", name="交易小组", exact=True).click()
     expect(page).to_have_url(f"{url}/login?next=%2Fgroups")

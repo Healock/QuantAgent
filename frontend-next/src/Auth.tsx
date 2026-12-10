@@ -10,6 +10,7 @@ import PureLayout from './napcat/layouts/pure';
 import PageLoading from './napcat/page_loading';
 import Login from './napcat/pages/web_login';
 import { sendAuth } from './api';
+import { clearResourceCache } from './resource-cache';
 
 type Session = { enabled: boolean; authenticated: boolean };
 const isLogin = (pathname: string) => /^\/login\/?$/i.test(pathname);
@@ -30,6 +31,17 @@ export function AuthGate({ children, dark, toggleTheme }: { children: ReactNode;
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const recheckRestoredSession = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      clearResourceCache();
+      setSession(null);
+      setError(false);
+      setAttempt(value => value + 1);
+    };
+    window.addEventListener('pageshow', recheckRestoredSession);
+    return () => window.removeEventListener('pageshow', recheckRestoredSession);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/auth/session', { cache: 'no-store', signal: controller.signal })
@@ -80,26 +92,28 @@ export function SystemAccess() {
     } catch (err) { setError(err instanceof Error ? err.message : '操作失败。'); }
     finally { setBusy(false); }
   }
-  if (token) return <DisplayCard title="Token 已重置">
+  if (token) return <DisplayCard title="Token 已重置" action={
+    <div className="nw-actions">
+      <Button data-nw-ui color="primary" onPress={() => void navigator.clipboard.writeText(token).then(
+        () => setStatus('已复制。'), () => setStatus('无法自动复制，请手动复制。'))}>复制 Token</Button>
+      <Button data-nw-ui variant="light" onPress={() => window.location.replace('/login')}>重新登录</Button>
+    </div>
+  }>
     <div className="flex flex-col gap-4">
       <p>旧 Token 和所有登录会话均已失效。新 Token 只会在此显示一次，请先保存再重新登录。</p>
       <ConfigInput label="新 Token" isReadOnly value={token} onFocus={event => event.currentTarget.select()} />
       {status && <p role="status">{status}</p>}
-      <div className="nw-actions">
-        <Button data-nw-ui color="primary" onPress={() => void navigator.clipboard.writeText(token).then(
-          () => setStatus('已复制。'), () => setStatus('无法自动复制，请手动复制。'))}>复制 Token</Button>
-        <Button data-nw-ui variant="light" onPress={() => window.location.replace('/login')}>重新登录</Button>
-      </div>
     </div>
   </DisplayCard>;
-  return <DisplayCard title="系统管理">
+  return <DisplayCard title="系统管理" action={
+    <div className="nw-actions">
+      <Button data-nw-ui color="primary" isDisabled={busy} onPress={() => { setError(''); setConfirm(true); }}>重置登录 Token</Button>
+      <Button data-nw-ui variant="light" className="max-sm:min-w-0 max-sm:px-2" isDisabled={busy} onPress={() => void action('/logout')}>退出登录</Button>
+      <Button as={Link} to="/" role="link" variant="light" className="max-sm:min-w-0 max-sm:px-2">返回工作台</Button>
+    </div>
+  }>
     <div className="flex flex-col gap-4">
       <p>重置后，旧 Token 和所有已登录的设备都会失效。</p>
-      <div className="nw-actions">
-        <Button data-nw-ui color="primary" isDisabled={busy} onPress={() => { setError(''); setConfirm(true); }}>重置登录 Token</Button>
-        <Button data-nw-ui variant="light" isDisabled={busy} onPress={() => void action('/logout')}>退出登录</Button>
-        <Button as={Link} to="/" role="link" variant="light">返回工作台</Button>
-      </div>
       {!confirm && error && <p role="alert" className="nw-error">{error}</p>}
     </div>
     {confirm && <ConfigModal title="重置登录 Token" busy={busy} onClose={() => { setError(''); setConfirm(false); }}>

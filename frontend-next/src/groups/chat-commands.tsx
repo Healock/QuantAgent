@@ -13,7 +13,7 @@ export const commands = [
 export function CommandMenu({ choices, selected, onSelect }: {
   choices: readonly (typeof commands)[number][]; selected: number; onSelect: (name: Command) => void;
 }) {
-  return <div className="napcat-surface grid max-h-44 gap-1 overflow-auto rounded-lg px-1.5 py-1.5 nw-scrollbar" role="group" aria-label="对话命令">
+  return <div className="napcat-surface nw-compact-frame nw-edge-actions grid max-h-44 gap-1 overflow-auto nw-scrollbar" role="group" aria-label="对话命令">
     {choices.map(({ name, description }, index) => <Button key={name} data-nw-ui type="button" size="sm"
       variant={index === selected ? 'flat' : 'light'} color={index === selected ? 'primary' : 'default'}
       className="h-auto min-h-8 shrink-0 justify-start whitespace-normal px-2 py-1 text-left" onPress={() => onSelect(name)}>

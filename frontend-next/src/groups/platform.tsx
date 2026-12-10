@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@heroui/button';
+import InboxOutlined from '@mui/icons-material/InboxOutlined';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { resourceRead, resourceWrite } from '../api';
 import DisplayCard from '../napcat/components/display_card/container';
@@ -46,12 +47,18 @@ function RecordFacts({ data }: { data: Record<string, unknown> }) {
   </div>)}</dl>;
 }
 
-function SignalList({ rows }: { rows: Signal[] }) {
+function SignalList({ rows, filtered = false, groupScoped = false }: { rows: Signal[]; filtered?: boolean; groupScoped?: boolean }) {
   const asDate = useDisplayTime();
-  return rows.length ? <ul className="qa-g-list">{rows.map(row => <li key={row.id}>
+  if (!rows.length) return <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+    <InboxOutlined aria-hidden="true" className="!size-9 text-[var(--plum-11)] opacity-70" />
+    <h3 className="text-sm font-semibold text-[var(--ink)]">{filtered ? '没有符合筛选条件的信号' : '还没有交易信号'}</h3>
+    <p className="qa-muted text-sm">{filtered ? '切换到「全部状态」查看其他信号。' :
+      groupScoped ? '这个小组提交的信号会显示在这里。' : '小组提交的信号会显示在这里。'}</p>
+  </div>;
+  return <ul className="qa-g-list">{rows.map(row => <li key={row.id}>
     <Link className="qa-link" to={pathFor('/signals', row.id)}>{row.symbol} · {row.intent}</Link>
     <span>{states[row.status] ?? row.status} · {asDate(row.created_at)}</span>
-  </li>)}</ul> : <p className="qa-muted">暂无信号。</p>;
+  </li>)}</ul>;
 }
 
 export function GroupPlatform({ groupId }: { groupId: string }) {
@@ -71,13 +78,15 @@ export function GroupPlatform({ groupId }: { groupId: string }) {
         <p className="qa-muted text-xs">观察时间 {asDate(account.observed_at)}</p>
         {amounts && Object.entries(amounts).slice(0, 3).map(([currency, amount]) => <p key={currency}>{currency} · {amount.available ?? '—'}</p>)}
       </> : <p className="qa-muted">{row.account_id ? '账户快照不可用。' : '未绑定账户。'}</p>}
-      <p className="font-semibold mt-3">近期信号</p><SignalList rows={row.recent_signals.slice(0, 3)} />
+      <p className="font-semibold mt-3">近期信号</p>
+      {(!query.error || !!row.recent_signals.length) && <SignalList rows={row.recent_signals.slice(0, 3)} groupScoped />}
       <Link className="qa-link" to={'/signals?group_id=' + encodeURIComponent(groupId)}>全部小组信号</Link>
     </>}
   </DisplayCard>;
 }
 
-function ExecutionForm({ groupId, row, options, reload }: { groupId: string; row: Platform; options: Account[]; reload: () => void }) {
+function ExecutionForm({ groupId, row, options, reload, children }: { groupId: string; row: Platform; options: Account[]; reload: () => void; children: ReactNode }) {
+  const formId = useId();
   const [mode, setMode] = useState(row.mode);
   const [accountId, setAccountId] = useState(row.account_id ?? '');
   const [busy, setBusy] = useState(false);
@@ -97,33 +106,38 @@ function ExecutionForm({ groupId, row, options, reload }: { groupId: string; row
     catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败。'); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={submit} className="space-y-3">
-    <ConfigSelect label="执行模式" value={mode} onValueChange={value => changeMode(value as Platform['mode'])} disallowEmptySelection
-      options={Object.entries(modeNames).map(([key, label]) => ({ key, label }))} isDisabled={busy} />
-    <ConfigSelect label="账户" value={accountId || 'none'} onValueChange={value => { setSaved(false); setAccountId(value === 'none' ? '' : value); }}
-      disallowEmptySelection isDisabled={busy} options={[
-        ...(mode === 'observe' ? [{ key: 'none', label: '不绑定账户' }] : []),
-        ...eligible.map(account => ({ key: account.id, label: account.name + ' · ' + (accountKinds[account.kind] ?? account.kind) })),
-      ]} />
-    <p className="qa-muted">{mode === 'paper' ? '保存后，符合风控条件的信号可自动进行模拟交易。' : '观察模式记录信号与处理状态。'}</p>
-    {error && <p role="alert" className="nw-error">{error}</p>}{saved && <p role="status">已保存。</p>}
-    <Button data-nw-ui type="submit" color="primary" isLoading={busy} isDisabled={mode === 'paper' && !accountId}>保存执行设置</Button>
-  </form>;
+  return <DisplayCard title="小组执行设置" action={
+    <Button data-nw-ui type="submit" form={formId} color="primary" isLoading={busy} isDisabled={mode === 'paper' && !accountId}>保存执行设置</Button>
+  }>
+    {children}
+    <form id={formId} onSubmit={submit} className="space-y-3">
+      <ConfigSelect label="执行模式" value={mode} onValueChange={value => changeMode(value as Platform['mode'])} disallowEmptySelection
+        options={Object.entries(modeNames).map(([key, label]) => ({ key, label }))} isDisabled={busy} />
+      <ConfigSelect label="账户" value={accountId || 'none'} onValueChange={value => { setSaved(false); setAccountId(value === 'none' ? '' : value); }}
+        disallowEmptySelection isDisabled={busy} options={[
+          ...(mode === 'observe' ? [{ key: 'none', label: '不绑定账户' }] : []),
+          ...eligible.map(account => ({ key: account.id, label: account.name + ' · ' + (accountKinds[account.kind] ?? account.kind) })),
+        ]} />
+      <p className="qa-muted">{mode === 'paper' ? '保存后，符合风控条件的信号可自动进行模拟交易。' : '观察模式记录信号与处理状态。'}</p>
+      {error && <p role="alert" className="nw-error">{error}</p>}{saved && <p role="status">已保存。</p>}
+    </form>
+  </DisplayCard>;
 }
 
 export function GroupExecutionSettings({ groupId }: { groupId: string }) {
-  const platform = useResource(groupId, readPlatform);
+  const platform = useResource(groupId, readPlatform, undefined, { cache: false });
   const accountList = useResource('accounts', readAccounts);
-  return <><DisplayCard title="小组执行设置">
-    <QueryFeedback {...platform} /><QueryFeedback {...accountList} />
-    {platform.data && accountList.data && <ExecutionForm key={groupId} groupId={groupId} row={platform.data} options={accountList.data.items} reload={platform.reload} />}
-  </DisplayCard>
+  const feedback = <><QueryFeedback {...platform} /><QueryFeedback {...accountList} /></>;
+  return <>
+    {platform.data && accountList.data ? <ExecutionForm key={groupId} groupId={groupId} row={platform.data} options={accountList.data.items} reload={platform.reload}>
+      {feedback}
+    </ExecutionForm> : <DisplayCard title="小组执行设置">{feedback}</DisplayCard>}
     <GroupStrategyDrafts groupId={groupId} accountId={platform.data?.mode === 'paper' ? platform.data.account_id : null} />
   </>;
 }
 
 function AccountDetails({ id }: { id: string }) {
-  const query = useResource(id, readAccount);
+  const query = useResource(id, readAccount, undefined, { cache: false });
   const asDate = useDisplayTime();
   const row = query.data;
   return <>
@@ -208,7 +222,11 @@ function SignalsList() {
     <DisplayCard title="信号记录"><ConfigSelect label="信号状态" value={filter.get('status') ?? 'all'} disallowEmptySelection
       onValueChange={value => { if (value === 'all') filter.delete('status'); else filter.set('status', value); setParams(filter); }}
       options={[{ key: 'all', label: '全部状态' }, ...Object.entries(states).filter(([key]) => !['RUNNING', 'STOPPED', 'READ_ONLY'].includes(key) && key === key.toUpperCase()).map(([key, label]) => ({ key, label }))]} />
-      <QueryFeedback {...query} />{query.data && <SignalList rows={query.data.items} />}
+      <QueryFeedback {...query} />
+      <div aria-busy={query.loading}>
+        {query.data && (!query.error || query.data.items.length > 0) &&
+          <SignalList rows={query.data.items} filtered={filter.has('status')} groupScoped={filter.has('group_id')} />}
+      </div>
     </DisplayCard>
   </>;
 }

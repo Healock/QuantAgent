@@ -14,14 +14,14 @@ export function ActivityCapsule() {
   const [expanded, setExpanded] = useState(false);
   if (!items.length) return null;
   const visible = [...items].reverse().slice(0, expanded ? items.length : 3);
-  return createPortal(<aside aria-label="Agent 活动" className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 grid max-h-[40dvh] w-max max-w-[min(20rem,calc(100vw-2rem))] gap-1 overflow-auto rounded-xl p-1.5 napcat-surface shadow-lg ${inGroupConversation ? 'max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:max-w-[14rem]' : ''}`}>
+  return createPortal(<aside aria-label="Agent 活动" className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-30 grid max-h-[40dvh] w-max max-w-[min(20rem,calc(100vw-2rem))] gap-1 overflow-auto napcat-surface nw-compact-frame nw-edge-actions shadow-lg ${inGroupConversation ? 'max-lg:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:max-w-[14rem]' : ''}`}>
     {offline && <p className="px-2 text-xs qa-muted" role="status">状态更新中断</p>}
     {visible.map(item => {
       const label = item.kind === 'backtest' ? '策略回测' : item.role ? roleNames[item.role] : 'Agent';
       const path = item.kind === 'backtest' ? workspacePath(item.group_id, undefined, item.target_id) : workPath(item.group_id, item.target_id, item.role);
       const phase = activityPhaseLabel(item.phase);
       const budget = item.prompt_budget && describePromptBudget(item.prompt_budget);
-      return <Link key={item.run_id} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-[var(--plum-3)] focus-visible:outline focus-visible:outline-2" to={path}
+      return <Link key={item.run_id} className="flex min-w-0 items-center gap-2 px-2 py-1.5 text-sm hover:bg-[var(--plum-3)] focus-visible:outline focus-visible:outline-2" to={path}
         title={[item.group_name, label, phase, item.tool, budget ?? item.error].filter(Boolean).join(' · ')}>
         {item.phase === 'completed' ? <CheckCircleOutlineRounded className="!size-4 shrink-0 text-[var(--jade-11)]" aria-hidden="true" /> :
           !isActivityRunning(item.phase) ? <ErrorOutlineRounded className="!size-4 shrink-0 text-danger" aria-hidden="true" /> :

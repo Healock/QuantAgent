@@ -1,4 +1,5 @@
 import { getData, redirectToLogin } from '../api';
+import { clearResourceCache } from '../resource-cache';
 
 const endpoint = '/api/agent-architectures';
 
@@ -33,6 +34,7 @@ export async function changeRegistry(method: 'POST' | 'DELETE', url: string, sou
     throw new Error(typeof body?.detail === 'string' ? body.detail : `请求失败（HTTP ${response.status}）`);
   }
   if (body?.status !== 'success') throw new Error('服务器未返回预期的 QuantAgent 数据。');
+  clearResourceCache();
 }
 
 export const register = (source: string) => changeRegistry('POST', endpoint, source);

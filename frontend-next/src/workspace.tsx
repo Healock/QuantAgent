@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
+import { Button } from '@heroui/button';
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import { Link } from 'react-router-dom';
 import DisplayCard from './napcat/components/display_card/container';
+import { InlineLoading } from './napcat/page_loading';
 import { loadRuntime } from './bots/api';
 import { useResource } from './useResource';
 
@@ -13,13 +15,13 @@ export function PageHeading({ label, title, children, action }: { label: string;
 }
 
 export function QueryFeedback({ loading, error, reload }: { loading: boolean; error?: string; reload: () => void }) {
-  if (error) return <div className="qa-error" role="alert"><span>{error}</span><button onClick={reload}>重试</button></div>;
-  if (loading) return <div role="status" className="qa-empty">正在向 QuantAgent 读取数据…</div>;
+  if (error) return <div className="qa-error" role="alert"><span>{error}</span><Button data-nw-ui size="sm" variant="flat" color="danger" onPress={reload}>重试</Button></div>;
+  if (loading) return <InlineLoading />;
   return null;
 }
 
 export function Overview() {
-  const runtime = useResource('engine', loadRuntime, 15_000);
+  const runtime = useResource('engine', loadRuntime, 15_000, { cache: false });
   return <>
     <PageHeading label="QUANTAGENT / OVERVIEW" title="交易工作台"
       action={<Link className="qa-link qa-link--button" to="/groups">查看交易小组 <ArrowForwardRounded fontSize="small" /></Link>} />

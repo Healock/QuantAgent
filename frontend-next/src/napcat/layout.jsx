@@ -1,5 +1,5 @@
 // Adapted from NapCat WebUI layouts/default.tsx (MIT, bietiaop).
-import { Suspense, useLayoutEffect, useRef } from 'react'
+import { Suspense, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { BreadcrumbItem, Breadcrumbs } from '@heroui/breadcrumbs'
 import { Button } from '@heroui/button'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -9,25 +9,48 @@ import SideBar from './sidebar/index.jsx'
 import { InlineLoading } from './page_loading'
 import { useLinkClickHandler, useLocation } from 'react-router-dom'
 
-export const navBreakpoint = '(max-width: 767px)'
+const navBreakpoint = '(max-width: 767px)'
+const mobileSnapshot = () => window.matchMedia(navBreakpoint).matches
+const subscribeMobile = (listener) => {
+  const media = window.matchMedia(navBreakpoint)
+  media.addEventListener('change', listener)
+  return () => media.removeEventListener('change', listener)
+}
 
-export default function Layout({ items, active, brand, name, homeHref, username, onLogout, open, setOpen, status, isDark, toggleTheme, children }) {
+export default function Layout({ items, active, brand, name, homeHref, username, onLogout, status, isDark, toggleTheme, children }) {
   const title = items.find(item => item.key === active)?.label ?? name
   const contentRef = useRef(null)
+  const toggleRef = useRef(null)
+  const returnFocus = useRef(false)
+  const mobile = useSyncExternalStore(subscribeMobile, mobileSnapshot)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [desktopOpen, setDesktopOpen] = useState(true)
+  const modalNav = mobile && mobileOpen
+  const open = mobile ? mobileOpen : desktopOpen
+  const closeMobile = useCallback(() => setMobileOpen(false), [])
   const reducedMotion = useReducedMotion()
   const duration = reducedMotion ? 0 : .25
   const { pathname } = useLocation()
-  const close = () => setOpen(false)
   const navigateHome = useLinkClickHandler(homeHref)
   useLayoutEffect(() => { contentRef.current?.scrollTo(0, 0) }, [pathname])
+  useLayoutEffect(() => {
+    if (!mobile) closeMobile()
+  }, [mobile, closeMobile])
+  useLayoutEffect(() => {
+    if (!modalNav && returnFocus.current) toggleRef.current?.focus()
+    returnFocus.current = modalNav
+  }, [modalNav])
 
   return <div className="nw-shell relative flex items-stretch overflow-hidden">
     <SideBar open={open} items={items} active={active} brand={brand} name={name} username={username} onLogout={onLogout} isDark={isDark} toggleTheme={toggleTheme}
-      onClose={close} onNavigate={() => { if (window.matchMedia(navBreakpoint).matches) close() }} duration={duration} />
-    <div ref={contentRef} className="flex-1 min-w-0 overflow-y-auto pb-10 md:pb-0">
+      modal={modalNav} onClose={closeMobile} onNavigate={mobile ? closeMobile : undefined} duration={duration} />
+    <div ref={contentRef} inert={modalNav ? '' : undefined} className="flex-1 min-w-0 overflow-y-auto pb-10 md:pb-0">
       <header className="nw-header sticky top-2 z-30 flex items-center gap-2 m-2 mb-0 rounded-full backdrop-blur-lg">
-        <Button isIconOnly radius="full" variant="light" data-nw-ui size="sm" aria-expanded={open} aria-controls="nw-sidebar"
-          aria-label={open ? '收起导航' : '展开导航'} onPress={() => setOpen(!open)}>
+        <Button ref={toggleRef} isIconOnly radius="full" variant="light" data-nw-ui size="sm" aria-expanded={open} aria-controls="nw-sidebar"
+          aria-label={open ? '收起导航' : '展开导航'} onPress={() => {
+            if (mobile) setMobileOpen(value => !value)
+            else setDesktopOpen(value => !value)
+          }}>
           {open ? <MenuOpenRounded fontSize="small" /> : <MenuRounded fontSize="small" />}
         </Button>
         <Breadcrumbs aria-label="当前位置" size="sm">

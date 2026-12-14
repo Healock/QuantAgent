@@ -39,15 +39,47 @@ const fields: Record<string, string> = { symbol: '标的', side: '方向', quant
 const eventNames: Record<string, string> = { registered: '平台接收', risk_decision: '风控处理', queued: '进入执行队列',
   fill: '模拟成交', ledger: '模拟账户记账', settlement: '结算', executed: '执行完成' };
 
-function RecordFacts({ data }: { data: Record<string, unknown> }) {
+const directions: Record<string, string> = { LONG: '多头', SHORT: '空头', UNKNOWN: '未明确' };
+const origins: Record<string, string> = { research: '小组研究', strategy: '策略触发' };
+const blockReasons: Record<string, string> = {
+  REPLAY_RESEARCH_ONLY: '这是历史回放，信号只记录，不执行。',
+  ACCOUNT_NOT_CONFIGURED: '小组尚未绑定执行账户。',
+  ACCOUNT_ROUTE_MISMATCH: '信号与当前绑定的执行账户不匹配。',
+  ACCOUNT_ROUTE_REVOKED: '原执行账户绑定已变更或撤销。',
+  EXECUTION_DISABLED: '小组未启用执行，信号只记录，不下单。',
+  TESTNET_EXECUTION_DISABLED: '当前未启用测试网执行。',
+  LIVE_EXECUTION_DISABLED: '当前未启用实盘执行。',
+  EXECUTION_SOURCE_MISMATCH: '信号使用的行情源与执行账户的行情源不一致。',
+  SIGNAL_EXPIRED: '信号已过有效期。',
+  UNSUPPORTED_EXECUTION_SHAPE: '当前执行链路不支持这个信号的方向、周期或开平动作。',
+  BOT_NOT_RUNNING_PAPER: '模拟执行账户的运行配置未启动。',
+  MARKET_DATA_STALE_OR_INVALID: '执行所需行情已过时或无效。',
+};
+
+function signalTitle(row: Signal) {
+  const action = row.intent === 'OPEN' ? '开' : row.intent === 'CLOSE' ? '平' : '';
+  const direction = row.direction === 'LONG' ? '多' : row.direction === 'SHORT' ? '空' : '仓';
+  return `${row.symbol.replace('_', '/')} · ${action ? action + direction : row.intent === 'UNKNOWN' ? '动作未明确' : row.intent}`;
+}
+
+function signalFilters(params: URLSearchParams) {
+  const filter = new URLSearchParams();
+  for (const key of ['group_id', 'status']) {
+    const value = params.get(key);
+    if (value) filter.set(key, value);
+  }
+  return filter;
+}
+
+function RecordFacts({ data, risk = false }: { data: Record<string, unknown>; risk?: boolean }) {
   const asDate = useDisplayTime();
   return <dl className="qa-facts">{Object.entries(data).map(([key, value]) => <div key={key}>
-    <dt>{fields[key] ?? key}</dt><dd>{value == null ? '—' : typeof value === 'string' ? (states[value] ?? asDate(value))
+    <dt>{fields[key] ?? key}</dt><dd>{value == null ? '—' : typeof value === 'string' ? (risk && key === 'reason' ? (blockReasons[value] ?? value) : states[value] ?? asDate(value))
       : typeof value === 'boolean' ? (value ? '是' : '否') : typeof value === 'number' ? value : JSON.stringify(value)}</dd>
   </div>)}</dl>;
 }
 
-function SignalList({ rows, filtered = false, groupScoped = false }: { rows: Signal[]; filtered?: boolean; groupScoped?: boolean }) {
+function SignalList({ rows, filtered = false, groupScoped = false, search = '' }: { rows: Signal[]; filtered?: boolean; groupScoped?: boolean; search?: string }) {
   const asDate = useDisplayTime();
   if (!rows.length) return <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
     <InboxOutlined aria-hidden="true" className="!size-9 text-[var(--plum-11)] opacity-70" />
@@ -56,7 +88,7 @@ function SignalList({ rows, filtered = false, groupScoped = false }: { rows: Sig
       groupScoped ? '这个小组提交的信号会显示在这里。' : '小组提交的信号会显示在这里。'}</p>
   </div>;
   return <ul className="qa-g-list">{rows.map(row => <li key={row.id}>
-    <Link className="qa-link" to={pathFor('/signals', row.id)}>{row.symbol} · {row.intent}</Link>
+    <Link className="qa-link" to={{ pathname: pathFor('/signals', row.id), search }}>{signalTitle(row)}</Link>
     <span>{states[row.status] ?? row.status} · {asDate(row.created_at)}</span>
   </li>)}</ul>;
 }
@@ -79,7 +111,7 @@ export function GroupPlatform({ groupId }: { groupId: string }) {
         {amounts && Object.entries(amounts).slice(0, 3).map(([currency, amount]) => <p key={currency}>{currency} · {amount.available ?? '—'}</p>)}
       </> : <p className="qa-muted">{row.account_id ? '账户快照不可用。' : '未绑定账户。'}</p>}
       <p className="font-semibold mt-3">近期信号</p>
-      {(!query.error || !!row.recent_signals.length) && <SignalList rows={row.recent_signals.slice(0, 3)} groupScoped />}
+      {(!query.error || !!row.recent_signals.length) && <SignalList rows={row.recent_signals.slice(0, 3)} groupScoped search={'?group_id=' + encodeURIComponent(groupId)} />}
       <Link className="qa-link" to={'/signals?group_id=' + encodeURIComponent(groupId)}>全部小组信号</Link>
     </>}
   </DisplayCard>;
@@ -178,16 +210,18 @@ export function AccountsPage() {
 }
 
 function SignalDetails({ id }: { id: string }) {
+  const [params] = useSearchParams();
+  const filter = signalFilters(params);
   const query = useResource(id, readSignal);
   const asDate = useDisplayTime();
   const row = query.data;
-  return <><Link className="qa-link qa-back" to="/signals">← 返回信号</Link>
-    <PageHeading label="PLATFORM / SIGNAL" title={row ? row.symbol + ' · ' + row.intent : '信号详情'} />
+  return <><Link className="qa-link qa-back" to={{ pathname: "/signals", search: filter.toString() }}>← 返回信号</Link>
+    <PageHeading label="PLATFORM / SIGNAL" title={row ? signalTitle(row) : '信号详情'} />
     <QueryFeedback {...query} />
     {row && <>
       <DisplayCard title="信号与风控">
         <dl className="qa-facts"><div><dt>状态</dt><dd>{states[row.status] ?? row.status}</dd></div>
-          <div><dt>来源</dt><dd>{row.origin}</dd></div><div><dt>方向</dt><dd>{row.direction}</dd></div>
+          <div><dt>来源</dt><dd>{origins[row.origin] ?? row.origin}</dd></div><div><dt>方向</dt><dd>{directions[row.direction] ?? row.direction}</dd></div>
           <div><dt>小组</dt><dd><Link className="qa-link" to={groupPath(row.group_id)}>查看小组</Link></dd></div>
           <div><dt>账户</dt><dd>{row.account_id ? <Link className="qa-link" to={pathFor('/accounts', row.account_id)}>{accountKinds[row.account_kind ?? ''] ?? '查看账户'}</Link> : '—'}</dd></div>
           <div><dt>策略版本</dt><dd>{row.strategy_version_id ?? '—'}</dd></div>
@@ -195,7 +229,10 @@ function SignalDetails({ id }: { id: string }) {
           <div><dt>有效至</dt><dd>{asDate(row.valid_until)}</dd></div>
           {row.ready_at && <div><dt>计划执行时间</dt><dd>{asDate(row.ready_at)}</dd></div>}
         </dl>
-        <p className="break-words">{row.reason}</p>{row.block_reason && <p className="font-semibold mt-2">拦截原因 · {row.block_reason}</p>}
+        <p className="break-words">{row.reason}</p>{row.block_reason && <div className="mt-3 grid gap-1">
+          <p className="font-semibold text-[var(--ink)]">拦截原因 · {blockReasons[row.block_reason] ?? '未能执行，请查看状态码。'}</p>
+          <code className="qa-muted text-xs">{row.block_reason}</code>
+        </div>}
         {!!row.evidence_refs.length && <ul aria-label="引用证据" className="qa-g-list">{row.evidence_refs.map((key, index) => <li key={index}>{key}</li>)}</ul>}
       </DisplayCard>
       <DisplayCard title="平台执行与反馈">
@@ -203,7 +240,7 @@ function SignalDetails({ id }: { id: string }) {
         <ol className="qa-g-list">{row.events.map(event => <li key={event.id}>
           <div className="w-full min-w-0"><strong>{eventNames[event.kind] ?? event.kind}</strong>
             <p className="qa-muted">{asDate(event.created_at)}{event.delivered_at && (' · 已反馈 ' + asDate(event.delivered_at))}</p>
-            <RecordFacts data={event.payload} />
+            <RecordFacts data={event.payload} risk={event.kind === 'risk_decision'} />
           </div>
         </li>)}</ol>
       </DisplayCard>
@@ -213,8 +250,7 @@ function SignalDetails({ id }: { id: string }) {
 
 function SignalsList() {
   const [params, setParams] = useSearchParams();
-  const filter = new URLSearchParams();
-  for (const key of ['group_id', 'status']) { const value = params.get(key); if (value) filter.set(key, value); }
+  const filter = signalFilters(params);
   const query = useResource(signals + (filter.size ? '?' + filter : ''), readSignals, 15_000);
   return <><PageHeading label="PLATFORM / SIGNALS" title="交易信号">
     {filter.has('group_id') && <Link className="qa-link" to={groupPath(filter.get('group_id')!)}>返回小组</Link>}
@@ -225,7 +261,7 @@ function SignalsList() {
       <QueryFeedback {...query} />
       <div aria-busy={query.loading}>
         {query.data && (!query.error || query.data.items.length > 0) &&
-          <SignalList rows={query.data.items} filtered={filter.has('status')} groupScoped={filter.has('group_id')} />}
+          <SignalList rows={query.data.items} filtered={filter.has('status')} groupScoped={filter.has('group_id')} search={filter.toString()} />}
       </div>
     </DisplayCard>
   </>;

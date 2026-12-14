@@ -1,7 +1,7 @@
 import { useDisplayTime } from '../system/display-time';
 import { GroupExecutionSettings, GroupPlatform } from './platform';
 import { ResearchTopic } from './workspace';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@heroui/button';
 import { ModalBody, ModalFooter } from '@heroui/modal';
@@ -176,6 +176,7 @@ function Bindings({ group, all, refresh }: { group: Group; all: Group[]; refresh
 }
 export function GroupDetail() {
   const { groupId = '' } = useParams();
+  const management = useRef<HTMLElement>(null);
   const query = useResource('groups', groups);
   const modelQuery = useResource('models', models);
   const architectures = useResource('group-architectures', architectureOptions);
@@ -186,13 +187,18 @@ export function GroupDetail() {
     <Link className="qa-link grid size-8 shrink-0 place-items-center" to="/groups" aria-label="返回小组" title="返回小组">
       <ArrowBackRounded fontSize="small" aria-hidden="true" />
     </Link>
-    <h1 className="!text-lg font-semibold [overflow-wrap:anywhere]">{group?.name ?? '小组详情'}</h1>
+    <h2 className="min-w-0 !text-lg font-semibold [overflow-wrap:anywhere]">{group?.name ?? '小组详情'}</h2>
+    {group && <Button data-nw-ui size="sm" variant="flat" color="primary" aria-controls="group-management"
+      className="ms-auto shrink-0 lg:hidden" onPress={() => {
+        management.current?.focus({ preventScroll: true });
+        management.current?.scrollIntoView({ block: 'start' });
+      }}>小组管理</Button>}
   </header>
     <QueryFeedback {...query} />
     {query.data && !group && <p className="qa-empty">找不到这个小组。</p>}
     {group && <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
       <section aria-label="成员对话" className="min-w-0"><GroupConversations key={group.id} groupId={group.id} upcoming={!!group.meeting_config?.enabled} direct={direct} /></section>
-      <aside aria-label="小组管理" className="min-w-0 space-y-3">
+      <aside id="group-management" ref={management} tabIndex={-1} aria-label="小组管理" className="min-w-0 scroll-mt-16 space-y-3 rounded-[var(--nw-panel-radius)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--plum-8)]">
         <DisplayCard title="小组概况" action={<div className="grid w-full gap-2 border-t border-[var(--line-soft)] pt-3">
           {group.architecture_id === 'dsh' && <>
             <ResearchTopic groupId={group.id} disabled={!direct || !group.meeting_config?.data_source_id} />

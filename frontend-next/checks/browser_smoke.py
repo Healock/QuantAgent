@@ -967,7 +967,7 @@ def exercise(url):
         expect(beta.get_by_role("heading", name="模拟研究账户")).to_be_visible()
         expect(beta.get_by_text("数据时间", exact=False).first).to_be_visible()
         beta.get_by_role("link", name="交易信号", exact=True).click()
-        beta.get_by_role("link", name="ETH_USDT · OPEN").click()
+        beta.get_by_role("link", name="ETH/USDT · 开多").click()
         expect(beta.get_by_text("风控处理", exact=True)).to_be_visible()
         expect(beta.get_by_text("已反馈", exact=False)).to_be_visible()
         beta.goto(f"{url}/groups/group-1/settings")
@@ -1013,6 +1013,7 @@ def exercise(url):
         assert beta.evaluate("document.documentElement.scrollWidth === window.innerWidth")
         beta.close()
         exercise_conversation_arrivals(browser, url, fixture, errors, conversation_rows)
+        exercise_responsive_navigation(browser, url, fixture, errors)
         exercise_signals_feedback(browser, url, fixture, errors)
         exercise_page_cache(browser, url, fixture, errors)
         exercise_model_settings(browser, url, fixture, errors)
@@ -1023,12 +1024,63 @@ def exercise(url):
         browser.close()
 
 
+def exercise_responsive_navigation(browser, url, fixture, errors):
+    page = browser.new_page(viewport={"width": 320, "height": 640}, is_mobile=True, has_touch=True)
+    page.route("**/*", fixture)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(f"{url}/groups/group-1")
+    opener = page.get_by_role("button", name="展开导航")
+    opener.press("Enter")
+    dialog = page.get_by_role("dialog", name="工作台导航")
+    close = dialog.get_by_role("button", name="关闭导航")
+    expect(close).to_be_focused()
+    if folder := os.getenv("QA_SCREEN_DIR"):
+        page.screenshot(path=Path(folder) / "quantagent-mobile-navigation.png", animations="disabled")
+    expect(dialog.get_by_role("link", name="交易小组")).to_have_attribute("aria-current", "page")
+    for _ in range(15):
+        page.keyboard.press("Tab")
+        assert dialog.evaluate("dialog => dialog.contains(document.activeElement)")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(opener).to_be_focused()
+    opener.click()
+    close.click()
+    expect(opener).to_be_focused()
+    opener.click()
+    dialog.get_by_role("link", name="交易小组").click()
+    expect(page).to_have_url(f"{url}/groups")
+    expect(dialog).to_have_count(0)
+    expect(opener).to_be_focused()
+
+    page.goto(f"{url}/groups/group-1")
+    shortcut = page.get_by_role("button", name="小组管理", exact=True)
+    expect(shortcut).to_be_in_viewport()
+    shortcut.click()
+    aside = page.get_by_role("complementary", name="小组管理")
+    expect(aside).to_be_focused()
+    expect(aside.get_by_role("button", name="编辑小组")).to_be_in_viewport()
+    if folder := os.getenv("QA_SCREEN_DIR"):
+        page.screenshot(path=Path(folder) / "quantagent-mobile-group-management.png", animations="disabled")
+    assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
+
+    opener.click()
+    expect(dialog).to_be_visible()
+    page.set_viewport_size({"width": 1366, "height": 768})
+    expect(dialog).to_have_count(0)
+    expect(page.get_by_role("navigation", name="QuantAgent导航")).to_be_visible()
+    expect(shortcut).to_be_hidden()
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(opener).to_be_visible()
+    expect(dialog).to_have_count(0)
+    page.close()
+
+
 def exercise_signals_feedback(browser, url, fixture, errors):
     page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
     page.route("**/*", fixture)
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(f"{url}/signals")
-    expect(page.get_by_role("link", name="ETH_USDT · OPEN")).to_be_visible()
+    expect(page.get_by_role("link", name="ETH/USDT · 开多")).to_be_visible()
     spinner = page.get_by_role("status").filter(has_text="正在读取数据…")
     old_notice = page.get_by_text("正在向 QuantAgent 读取数据", exact=False)
     expect(spinner).to_have_count(0)
@@ -1046,6 +1098,23 @@ def exercise_signals_feedback(browser, url, fixture, errors):
     expect(spinner).to_have_count(0)
     expect(filtered).to_be_visible()
     expect(page.get_by_text("切换到「全部状态」查看其他信号。", exact=True)).to_be_visible()
+
+    filtered_url = f"{url}/signals?group_id=group-1&status=BLOCKED"
+    page.unroute(re.compile(r"/api/signals\?status="))
+    page.goto(filtered_url)
+    page.get_by_role("link", name="ETH/USDT · 开多").click()
+    expect(page).to_have_url(f"{url}/signals/signal-1?group_id=group-1&status=BLOCKED")
+    expect(page.get_by_text("拦截原因 · 小组未启用执行，信号只记录，不下单。", exact=True)).to_be_visible()
+    expect(page.get_by_text("EXECUTION_DISABLED", exact=True)).to_be_visible()
+    if folder := os.getenv("QA_SCREEN_DIR"):
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.screenshot(path=Path(folder) / "quantagent-mobile-signal-details.png", animations="disabled")
+        page.set_viewport_size({"width": 1280, "height": 900})
+    page.reload()
+    page.get_by_role("link", name="返回信号", exact=False).click()
+    expect(page).to_have_url(filtered_url)
+    expect(page.get_by_role("link", name="返回小组")).to_be_visible()
+    expect(page.get_by_role("button", name="已拦截 信号状态")).to_be_visible()
 
     calls = []
 
@@ -1069,7 +1138,6 @@ def exercise_signals_feedback(browser, url, fixture, errors):
     if folder := os.getenv("QA_SCREEN_DIR"):
         page.screenshot(path=Path(folder) / "quantagent-signals-empty-desktop.png", animations="disabled")
     page.set_viewport_size({"width": 390, "height": 844})
-    page.locator(".nw-sidebar-overlay").click()
     expect(page.locator(".nw-sidebar-overlay")).to_have_count(0)
     expect(empty).to_be_in_viewport()
     assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
@@ -1094,7 +1162,7 @@ def exercise_page_cache(browser, url, fixture, errors):
 
     page.route(f"{url}/api/signals", signals)
     page.goto(f"{url}/signals")
-    row = page.get_by_role("link", name="ETH_USDT · OPEN")
+    row = page.get_by_role("link", name="ETH/USDT · 开多")
     expect(row).to_be_visible()
     page.evaluate("""() => {
         window.qaPageEntries = [];
@@ -1126,7 +1194,7 @@ def exercise_page_cache(browser, url, fixture, errors):
     expect(page.get_by_role("status").filter(has_text="正在读取数据…")).to_have_count(0)
     assert len(requests) == 2 and len(pending) == 1
     pending.pop().fulfill(json={"items": [{**BETA_SIGNAL, "symbol": "BTC_USDT"}]})
-    updated = page.get_by_role("link", name="BTC_USDT · OPEN")
+    updated = page.get_by_role("link", name="BTC/USDT · 开多")
     expect(updated).to_be_visible()
     assert len(page.evaluate("window.qaPageEntries")) == 4
 
@@ -1136,7 +1204,10 @@ def exercise_page_cache(browser, url, fixture, errors):
         "timezone_options": ["Asia/Shanghai", "UTC"],
     }}))
     page.get_by_role("link", name="系统管理", exact=True).click()
-    page.get_by_role("button", name=re.compile("显示时区")).click()
+    # Let the simulated clock finish the page entry before opening the portaled select.
+    expect(page.get_by_role("button", name=re.compile("显示时区"))).to_be_visible()
+    page.clock.run_for(450)
+    page.get_by_role("button", name=re.compile("显示时区")).press("Enter")
     page.get_by_role("option", name="UTC", exact=True).click()
     page.get_by_role("button", name="保存时区").click()
     expect(page.get_by_text("显示时区已更新。")).to_be_visible()

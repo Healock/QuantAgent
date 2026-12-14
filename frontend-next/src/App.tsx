@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { HeroUIProvider } from '@heroui/system';
 import InsightsRounded from '@mui/icons-material/InsightsRounded';
 import SpaceDashboardRounded from '@mui/icons-material/SpaceDashboardRounded';
@@ -12,7 +12,7 @@ import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import TerminalOutlined from '@mui/icons-material/TerminalOutlined';
 import { InlineLoading } from './napcat/page_loading';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import Layout, { navBreakpoint } from './napcat/layout.jsx';
+import Layout from './napcat/layout.jsx';
 import { useTheme } from './napcat/hooks/use_theme.js';
 import { Overview } from './workspace';
 import { GroupResearchDetail } from './groups/research';
@@ -55,14 +55,13 @@ const items = [
 function Console({ dark, toggleTheme }: { dark: boolean; toggleTheme: () => void }) {
   const { pathname } = useLocation();
   const active = items.slice(1).find(({ href }) => pathname === href || pathname.startsWith(`${href}/`))?.key ?? 'overview';
-  const [open, setOpen] = useState(() => !window.matchMedia(navBreakpoint).matches);
   const release = useSystemVersion();
 
   return (
     <div className="qa-console h-dvh">
       <Layout items={items} active={active} name="QuantAgent" homeHref="/"
-        open={open} setOpen={setOpen} isDark={dark} toggleTheme={toggleTheme}
-        brand={<Link className="nw-brand qa-brand" to="/" onClick={() => { if (window.matchMedia(navBreakpoint).matches) setOpen(false); }}>
+        isDark={dark} toggleTheme={toggleTheme}
+        brand={<Link className="nw-brand qa-brand" to="/">
           <span className="nw-mark"><InsightsRounded /></span>
           <span>QuantAgent <small>交易工作台</small></span>
         </Link>}

@@ -4,7 +4,7 @@
 
 | 新版区域 | 模板模块 | QuantAgent 适配 |
 | --- | --- | --- |
-| 应用框架 | `layout.jsx`、`sidebar/`、`hooks/use_theme.js`；正文入场参考 Nekro 文档主题的 `contentScaleIn` | 新品牌、React Router 导航、独立主题存储；使用模板已有的 Framer Motion，只在路径切换时让正文缩放淡入；不接演示登录 |
+| 应用框架 | `layout.jsx`、`sidebar/`、`hooks/use_theme.js`；正文入场参考 Nekro 文档主题的 `contentScaleIn` | 新品牌、React Router 导航、独立主题存储；使用模板已有的 Framer Motion，只在路径切换时让正文缩放淡入；移动导航保留模板侧栏和 HeroUI 按钮，使用 React Aria FocusScope 管理键盘焦点；不接演示登录 |
 | 登录与首次加载 | `pages/web_login.jsx`、`layouts/pure.tsx`、`effect_card.tsx`、`components/theme-switch.jsx`、`page_loading.tsx` | 保留模板卡片布局、动效、主题切换与反馈；仅接 QuantAgent 的单 Token 认证 |
 | 普通页面加载反馈 | `page_loading.tsx` 的 HeroUI Spinner | 快速请求不显示提示；慢请求显示小号、无文字、非遮挡式加载指示。登录和日志仍保留各自的加载界面 |
 | 信号列表空态 | `reference/napcat-webui/src/pages/dashboard/extension.tsx` 的扩展页空态 | 复用居中的「图标＋标题＋说明」结构，区分列表为空和状态筛选无结果 |
@@ -18,7 +18,7 @@
 | 发起研究与研究详情 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 复用卡片与表单弹窗；用原模板输入框搜索、下拉框选择交易对及周期，执行窗口复用配置弹窗与小组时间线样式 |
 | 行情源管理 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 复用卡片、表单弹窗及 HeroUI 开关，不增加独立样式 |
 | Agent 架构 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 复用卡片、表单弹窗及配置文本框，用于架构登记、声明查看与移除确认，不增加独立样式 |
-| 小组会话工作台 | `pages/dashboard/logs.tsx`、`onebot/message.jsx`、`components/chat_input/index.jsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 参照用户的沙盒通讯界面：用模板标签切换角色，复用消息气泡与聊天输入的结构、类名和主题，固定输入区，工具单独折叠展示；文字、结构化会议回复及运行错误均沿用原会话主题；结构化回复按字段分段，证据文件读取显示摘要；会议摘要使用主题色，概况与操作复用模板卡片和 HeroUI 按钮；无 Quill 或附件；编辑小组沿用模板选择框和弹窗 |
+| 小组会话工作台 | `pages/dashboard/logs.tsx`、`onebot/message.jsx`、`components/chat_input/index.jsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 参照用户的沙盒通讯界面：用模板标签切换角色，复用消息气泡与聊天输入的结构、类名和主题，固定输入区，工具单独折叠展示；文字、结构化会议回复及运行错误均沿用原会话主题；结构化回复按字段分段，证据文件读取显示摘要；会议摘要使用主题色，概况与操作复用模板卡片和 HeroUI 按钮，窄屏使用同款按钮跳到管理区；无 Quill 或附件；编辑小组沿用模板选择框和弹窗 |
 | 系统管理 · 显示时区 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx` | 复用模板卡片与 HeroUI 下拉框、输入框和按钮，集中设置平台显示时区 |
 | DSH 自动会议设置 | `components/display_card/container.tsx`、`components/network_edit/generic_form.tsx`、`network_form_modal.jsx` | 复用研究的行情源、交易对与周期表单；会议自动推进 |
 

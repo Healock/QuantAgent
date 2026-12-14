@@ -6,6 +6,7 @@ import uvicorn
 from tortoise.contrib.fastapi import register_tortoise
 
 from quantagent.api.core import create_app
+from quantagent.core.gate_execution_schema import GATE_EXECUTION_DDL
 from quantagent.core.logger import configure_engine_logging
 from quantagent.core.result_bridge import result_bridge
 from quantagent.core.tortoise_config import TORTOISE_ORM
@@ -297,6 +298,8 @@ async def ensure_runtime_schema():
         )
         """
     )
+    for statement in GATE_EXECUTION_DDL:
+        await connection.execute_query(statement)
     await connection.execute_query(
         """
         CREATE TABLE IF NOT EXISTS execution_audit_events (
